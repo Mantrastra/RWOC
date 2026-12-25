@@ -38,12 +38,17 @@ export const AuthProvider = ({ children }) => {
 
   // Login function (event-scoped)
   const login = useCallback(async (eventSlug, credentials) => {
-    setLoading(true);
     setError(null);
 
     try {
       const response = await teamsApi.login(eventSlug, credentials);
-      const { token, team: teamData } = response.data.data || response.data;
+      if (response.data?.success === false) {
+        throw new Error(response.data?.error || response.data?.message || 'Login failed');
+      }
+      const { token, team: teamData } = response.data?.data || response.data || {};
+      if (!token) {
+        throw new Error('No token received from server');
+      }
 
       // Store in localStorage
       localStorage.setItem('teamToken', token);
@@ -56,8 +61,6 @@ export const AuthProvider = ({ children }) => {
       const errorMessage = getErrorMessage(err);
       setError(errorMessage);
       return { success: false, error: errorMessage };
-    } finally {
-      setLoading(false);
     }
   }, []);
 

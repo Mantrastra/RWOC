@@ -46,7 +46,7 @@ api.interceptors.response.use(
         // Clear token on auth failure
         localStorage.removeItem('teamToken');
         localStorage.removeItem('team');
-        localStorage.removeItem('currentEvent');
+        localStorage.removeItem('currentEventSlug');
       }
     }
     return Promise.reject(error);

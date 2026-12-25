@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Lock,
@@ -32,8 +32,15 @@ const Login = () => {
   // Redirect if already authenticated
   const from = location.state?.from?.pathname || "/";
 
+  useEffect(() => {
+    if (!loading && isAuthenticated) {
+      navigate(from, { replace: true });
+    }
+  }, [loading, isAuthenticated, from, navigate]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError("");
 
     if (!email.trim()) {
@@ -50,10 +57,7 @@ const Login = () => {
     try {
       const result = await login(email, password);
       if (result.success) {
-        // Use a small delay to ensure state is fully propagated
-        setTimeout(() => {
-          navigate(from, { replace: true });
-        }, 100);
+        navigate(from, { replace: true });
       } else {
         setError(result.error || "Invalid credentials");
       }
@@ -76,9 +80,7 @@ const Login = () => {
     );
   }
 
-  // If already authenticated, redirect
   if (isAuthenticated) {
-    navigate(from, { replace: true });
     return null;
   }
 
