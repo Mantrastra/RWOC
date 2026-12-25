@@ -551,7 +551,10 @@ func (h *QuizHandler) GetQuizResults(w http.ResponseWriter, r *http.Request) {
 	// Get quiz info
 	quizColl := config.GetCollection(models.GetQuizCollectionName())
 	var quiz models.Quiz
-	quizColl.FindOne(ctx, bson.M{"_id": id}).Decode(&quiz)
+	if err := quizColl.FindOne(ctx, bson.M{"_id": id}).Decode(&quiz); err != nil {
+		respondError(w, http.StatusNotFound, "Quiz not found")
+		return
+	}
 
 	if quiz.IsLive() {
 		// For live quizzes, use leaderboard format
@@ -637,8 +640,16 @@ func (h *QuizHandler) GetPublicQuizLeaderboard(w http.ResponseWriter, r *http.Re
 
 // UpdateQuizResultScore allows an admin to manually adjust a team's score
 func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Request) {
-	quizID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
-	teamID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	quizID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
+	teamID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
 
 	var req struct {
 		TotalScore     int `json:"totalScore"`
@@ -646,6 +657,13 @@ func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Reque
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	quizColl := config.GetCollection(models.GetQuizCollectionName())
+	var quiz models.Quiz
+	if err := quizColl.FindOne(r.Context(), bson.M{"_id": quizID}).Decode(&quiz); err != nil {
+		respondError(w, http.StatusNotFound, "Quiz not found")
 		return
 	}
 
@@ -659,7 +677,11 @@ func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Reque
 
 // ToggleQuizResultsPublish toggles the results visibility for a quiz
 func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Request) {
-	id, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	id, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
 
 	var req struct {
 		Published bool `json:"published"`
@@ -670,9 +692,13 @@ func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Re
 	}
 
 	coll := config.GetCollection(models.GetQuizCollectionName())
-	_, err := coll.UpdateOne(r.Context(), bson.M{"_id": id}, bson.M{"$set": bson.M{"resultsPublished": req.Published, "updatedAt": time.Now()}})
+	res, err := coll.UpdateOne(r.Context(), bson.M{"_id": id}, bson.M{"$set": bson.M{"resultsPublished": req.Published, "updatedAt": time.Now()}})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to toggle publishing")
+		return
+	}
+	if res.MatchedCount == 0 {
+		respondError(w, http.StatusNotFound, "Quiz not found")
 		return
 	}
 
@@ -681,8 +707,16 @@ func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Re
 
 // GetTeamAnswers returns detailed answers for a specific team
 func (h *QuizHandler) GetTeamAnswers(w http.ResponseWriter, r *http.Request) {
-	quizID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
-	teamID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	quizID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
+	teamID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
 
 	// Get eventId from context
 	eventID, ok := middleware.GetEventIDFromContext(r.Context())
