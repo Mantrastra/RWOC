@@ -180,36 +180,45 @@ const LoginContent = ({ slug }) => {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-white/80">
-                  Password
-                </label>
-                <div className="relative">
-                  <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500">
-                    <Lock className="h-4 w-4" />
-                  </div>
-                  <Input
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    required
-                    className="pl-10 pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white transition-colors"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
+	<div className="space-y-2">
+	  <label
+	    htmlFor="password"
+	    className="text-sm font-medium text-white/80"
+	  >
+	    Password
+	  </label>
+	  <div className="relative">
+	    <div
+	      aria-hidden="true"
+	      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500"
+	    >
+	      <Lock className="h-4 w-4" />
+	    </div>
+	    <Input
+	      id="password"
+	      type={showPassword ? 'text' : 'password'}
+	      placeholder="Enter your password"
+	      value={password}
+	      onChange={e => setPassword(e.target.value)}
+	      autoComplete="current-password"
+	      required
+	      className="pl-10 pr-10"
+	    />
+	    <button
+	      type="button"
+	      aria-pressed={showPassword}
+	      aria-label={showPassword ? 'Hide password' : 'Show password'}
+	      onClick={() => setShowPassword(prev => !prev)}
+	      className="absolute right-3.5 top-1/2 -translate-y-1/2 rounded text-neutral-500 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+	    >
+	      {showPassword ? (
+		<EyeOff className="h-4 w-4" aria-hidden="true" />
+	      ) : (
+		<Eye className="h-4 w-4" aria-hidden="true" />
+	      )}
+	    </button>
+	  </div>
+	</div>
               {error && (
                 <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm text-center">
                   {error}
