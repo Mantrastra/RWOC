@@ -3,6 +3,7 @@
 import { motion } from 'framer-motion';
 import { ArrowRight, Calendar, CheckCircle, Clock, Users, Zap } from 'lucide-react';
 import Link from 'next/link';
+import EventBanner from './EventBanner';
 
 const statusConfig = {
   draft: { label: 'Coming Soon', color: 'bg-neutral-700', icon: Clock },
@@ -39,16 +40,14 @@ export default function EventCard({ event, index = 0 }) {
       <Link href={`/events/${slug || _id}`}>
         <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-neutral-900/80 to-neutral-950/80 border border-neutral-800/50 hover:border-cyan-500/30 transition-all duration-500 hover:shadow-[0_0_40px_rgba(6,182,212,0.15)]">
           {/* Banner Image */}
-          {banner && (
-            <div className="relative h-40 overflow-hidden">
-              <img
-                src={banner}
-                alt={title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-transparent" />
-            </div>
-          )}
+          <div className="relative h-40 overflow-hidden">
+            <EventBanner
+              src={banner}
+              title={title}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-transparent" />
+          </div>
 
           {/* Content */}
           <div className="p-6 space-y-4">
