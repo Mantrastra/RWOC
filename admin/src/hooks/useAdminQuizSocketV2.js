@@ -220,8 +220,9 @@ export function useAdminQuizSocketV2({ quizId, onError }) {
                 setConnecting(false);
                 reconnectAttempts = 0;
 
-                // Register as admin for this quiz
-                sendMessage("admin:join", { quizId }, (response) => {
+                // Register as admin for this quiz with verified JWT token
+                const token = localStorage.getItem("token") || "";
+                sendMessage("admin:join", { quizId, token }, (response) => {
                     if (!response.success) {
                         onErrorRef.current?.(response.error || "Failed to join as admin");
                         return;

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"strconv"
@@ -51,10 +52,10 @@ func Load() *Config {
 		log.Printf("Info: No .env file found, relying on environment variables")
 	}
 
-	// Validate critical security configuration
+	// Do not fall back to a weak default secret
 	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" || jwtSecret == "secret" {
-		log.Printf("[SECURITY] JWT_SECRET environment variable is weak or check failed")
+	if err := ValidateJWTSecret(jwtSecret); err != nil {
+		log.Printf("[SECURITY] %v", err)
 	}
 
 	corsOrigins := getEnv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173")
@@ -66,7 +67,7 @@ func Load() *Config {
 		Port:             getEnv("PORT", "5000"),
 		MongoURI:         os.Getenv("MONGO_URI"),
 		MongoDBName:      getEnv("MONGO_DB", "events"),
-		JWTSecret:        getEnv("JWT_SECRET", "secret"),
+		JWTSecret:        jwtSecret,
 		JWTAccessExpiry:  getIntEnv("JWT_ACCESS_EXPIRY", 60), // Default 60 minutes
 		RedisHost:        getEnv("REDIS_HOST", "localhost"),
 		RedisPort:        redisPort,
@@ -83,6 +84,22 @@ func Load() *Config {
 		ServiceURL:       os.Getenv("SERVICE_URL"),
 	}
 	return AppConfig
+}
+
+// ValidateJWTSecret ensures JWT_SECRET is set and strong enough for signing tokens
+func ValidateJWTSecret(secret string) error {
+	trimmed := strings.TrimSpace(secret)
+	if trimmed == "" {
+		return fmt.Errorf("JWT_SECRET environment variable is required")
+	}
+	lower := strings.ToLower(trimmed)
+	if lower == "secret" || lower == "events2026" || lower == "changeme" || lower == "default" {
+		return fmt.Errorf("JWT_SECRET uses an insecure default value")
+	}
+	if len(trimmed) < 32 {
+		return fmt.Errorf("JWT_SECRET must be at least 32 characters long")
+	}
+	return nil
 }
 
 func getEnv(key, fallback string) string {

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/vknow360/Rwoc_Backend/config"
@@ -165,24 +166,86 @@ func (h *TeamHandler) UpdateMyTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var updateData models.Team
-	if err := json.NewDecoder(r.Body).Decode(&updateData); err != nil {
+	var req struct {
+		TeamName    *string            `json:"teamName"`
+		CollegeName *string            `json:"collegeName"`
+		TeamLeader  *models.TeamLeader `json:"teamLeader"`
+		Members     *[]models.Member   `json:"members"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	setFields := bson.M{
+		"updatedAt": time.Now(),
+	}
+
+	if req.TeamName != nil {
+		name := strings.TrimSpace(*req.TeamName)
+		if name == "" || len(name) > 100 {
+			respondError(w, http.StatusBadRequest, "Team name must be between 1 and 100 characters")
+			return
+		}
+		setFields["teamName"] = name
+	}
+
+	if req.CollegeName != nil {
+		college := strings.TrimSpace(*req.CollegeName)
+		if college == "" || len(college) > 150 {
+			respondError(w, http.StatusBadRequest, "College name must be between 1 and 150 characters")
+			return
+		}
+		setFields["collegeName"] = college
+	}
+
+	if req.TeamLeader != nil {
+		leader := *req.TeamLeader
+		leader.Name = strings.TrimSpace(leader.Name)
+		leader.Email = strings.TrimSpace(leader.Email)
+		leader.PhoneNumber = strings.TrimSpace(leader.PhoneNumber)
+		leader.Branch = strings.TrimSpace(leader.Branch)
+		if leader.Name == "" {
+			respondError(w, http.StatusBadRequest, "Team leader name is required")
+			return
+		}
+		if leader.Email == "" || !strings.Contains(leader.Email, "@") {
+			respondError(w, http.StatusBadRequest, "Valid team leader email is required")
+			return
+		}
+		setFields["teamLeader"] = leader
+	}
+
+	if req.Members != nil {
+		members := make([]models.Member, 0, len(*req.Members))
+		for _, m := range *req.Members {
+			m.Name = strings.TrimSpace(m.Name)
+			m.Email = strings.TrimSpace(m.Email)
+			m.PhoneNumber = strings.TrimSpace(m.PhoneNumber)
+			m.Branch = strings.TrimSpace(m.Branch)
+			if m.Name == "" {
+				respondError(w, http.StatusBadRequest, "Member name cannot be empty")
+				return
+			}
+			if m.Email != "" && !strings.Contains(m.Email, "@") {
+				respondError(w, http.StatusBadRequest, "Invalid member email address")
+				return
+			}
+			members = append(members, m)
+		}
+		setFields["members"] = members
+	}
+
+	if len(setFields) == 1 {
+		respondError(w, http.StatusBadRequest, "No valid fields provided for update")
 		return
 	}
 
 	ctx := r.Context()
 	coll := config.GetCollection("teams")
 
-	// sanitize: prevent changing critical fields like Password, TeamID, IsActive, EventID, Points
 	update := bson.M{
-		"$set": bson.M{
-			"teamName":    updateData.TeamName,
-			"collegeName": updateData.CollegeName,
-			"teamLeader":  updateData.TeamLeader,
-			"members":     updateData.Members,
-			"updatedAt":   time.Now(),
-		},
+		"$set": setFields,
 	}
 
 	result, err := coll.UpdateOne(ctx, bson.M{"_id": teamID, "eventId": eventID}, update)
