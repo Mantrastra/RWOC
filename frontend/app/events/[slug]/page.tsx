@@ -140,7 +140,7 @@ export default function EventDetailPage({ params }) {
             className="space-y-6"
           >
             <Link
-              href="/"
+              href="/events"
               className="inline-flex items-center text-sm text-cyan-600 dark:text-cyan-400 hover:underline"
             >
               ← Back to Events
