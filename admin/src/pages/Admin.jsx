@@ -46,7 +46,7 @@ const Admin = () => {
   const [view, setView] = useState("dashboard");
   const [quizzes, setQuizzes] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [selectedQuizId, setSelectedQuizId] = useState(null);
+  const [, setSelectedQuizId] = useState(null);
   const [results, setResults] = useState([]);
   const [teams, setTeams] = useState([]);
   const jsonFileInputRef = useRef(null);
@@ -138,17 +138,7 @@ const Admin = () => {
     try {
       const url = await uploadImage(file);
       handleQuestionChange(index, "questionImage", url);
-    } catch (error) {
-      alert("Image upload failed");
-    }
-  };
-
-  const handleOptionImageUpload = async (qIndex, oIndex, file) => {
-    if (!file) return;
-    try {
-      const url = await uploadImage(file);
-      handleOptionChange(qIndex, oIndex, "image", url);
-    } catch (error) {
+    } catch {
       alert("Image upload failed");
     }
   };

@@ -284,6 +284,7 @@ func (h *Hub) subscribeToRedis() {
 		slog.Info("[WS] Subscribed to Redis Pub/Sub channel: quiz:events")
 
 		// Process messages until error or context cancellation
+	readLoop:
 		for {
 			select {
 			case <-h.ctx.Done():
@@ -294,7 +295,7 @@ func (h *Hub) subscribeToRedis() {
 					// Channel closed, need to reconnect
 					slog.Warn("[WS] Redis Pub/Sub channel closed, reconnecting...")
 					pubsub.Close()
-					break
+					break readLoop
 				}
 
 				var event PubSubEvent

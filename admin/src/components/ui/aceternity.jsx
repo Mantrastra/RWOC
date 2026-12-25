@@ -80,9 +80,15 @@ export const SpotlightCard = React.forwardRef(({ className = '', children, ...pr
     const handleMouseEnter = useCallback(() => setIsHovered(true), []);
     const handleMouseLeave = useCallback(() => setIsHovered(false), []);
 
+    const setRefs = useCallback((node) => {
+        cardRef.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+    }, [ref]);
+
     return (
         <div
-            ref={cardRef}
+            ref={setRefs}
             onMouseMove={handleMouseMove}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}

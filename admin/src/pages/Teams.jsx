@@ -1,6 +1,5 @@
 import { ChevronRight, Users, Edit2, Trash2, Copy, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { IconBox, OutlineButton } from "../components/ui/aceternity";
 import { teamsApi } from "../api/teams";
 import { useEvent } from "../context/EventContext";
@@ -12,7 +11,6 @@ import { Button } from "../components/ui/button";
 import { eventsApi } from "../api/events";
 
 const Teams = () => {
-  const navigate = useNavigate();
   const { eventSlug, selectedEvent } = useEvent();
   const { success, error: showError } = useToast();
   const [teams, setTeams] = useState([]);
@@ -140,12 +138,11 @@ const Teams = () => {
         (e) => e._id !== selectedEvent?._id
       );
       setAllEvents(otherEvents);
-      setAllEvents(otherEvents);
       setSourceEventId("");
       setSourceTeams([]);
       setSelectedTeamIds([]);
       setCopyModalOpen(true);
-    } catch (error) {
+    } catch {
       showError("Failed to fetch events for copying");
     }
   };
@@ -166,7 +163,7 @@ const Teams = () => {
           // Auto-select all by default
           setSelectedTeamIds(teams.map(t => t._id));
         }
-      } catch (error) {
+      } catch {
         showError("Failed to fetch teams from source event");
       } finally {
         setIsLoadingSourceTeams(false);

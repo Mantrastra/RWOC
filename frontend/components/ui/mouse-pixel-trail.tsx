@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useEffect, useCallback, useState } from "react";
+import React, { useRef, useEffect } from "react";
 
 interface MousePixelTrailProps {
     pixelSize?: number;
@@ -35,77 +35,88 @@ export function MousePixelTrail({
         } : { r: 34, g: 211, b: 238 };
     };
 
-    const draw = useCallback(() => {
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext("2d");
+    useEffect(() => {
+        let active = true;
 
-        if (!canvas || !ctx) {
-            animationRef.current = requestAnimationFrame(draw);
-            return;
-        }
+        const draw = () => {
+            if (!active) return;
+            const canvas = canvasRef.current;
+            const ctx = canvas?.getContext("2d");
 
-        const { width, height } = canvas;
-        ctx.clearRect(0, 0, width, height);
+            if (!canvas || !ctx) {
+                animationRef.current = requestAnimationFrame(draw);
+                return;
+            }
 
-        const mouse = mouseRef.current;
-        const pixels = pixelsRef.current;
+            const { width, height } = canvas;
+            ctx.clearRect(0, 0, width, height);
 
-        if (mouse.x > 0 && mouse.y > 0) {
-            const cols = Math.ceil(effectRadius * 2 / pixelSize);
+            const mouse = mouseRef.current;
+            const pixels = pixelsRef.current;
 
-            for (let i = 0; i < cols; i++) {
-                for (let j = 0; j < cols; j++) {
-                    const px = mouse.x - effectRadius + i * pixelSize + pixelSize / 2;
-                    const py = mouse.y - effectRadius + j * pixelSize + pixelSize / 2;
+            if (mouse.x > 0 && mouse.y > 0) {
+                const cols = Math.ceil(effectRadius * 2 / pixelSize);
 
-                    const dx = px - mouse.x;
-                    const dy = py - mouse.y;
-                    const distance = Math.sqrt(dx * dx + dy * dy);
+                for (let i = 0; i < cols; i++) {
+                    for (let j = 0; j < cols; j++) {
+                        const px = mouse.x - effectRadius + i * pixelSize + pixelSize / 2;
+                        const py = mouse.y - effectRadius + j * pixelSize + pixelSize / 2;
 
-                    if (distance < effectRadius) {
-                        const gridX = Math.floor(px / pixelSize) * pixelSize;
-                        const gridY = Math.floor(py / pixelSize) * pixelSize;
-                        const key = `${gridX},${gridY}`;
+                        const dx = px - mouse.x;
+                        const dy = py - mouse.y;
+                        const distance = Math.sqrt(dx * dx + dy * dy);
 
-                        const distanceFactor = 1 - (distance / effectRadius);
-                        const opacity = distanceFactor * glowIntensity;
-                        const useSecondary = Math.random() > 0.7;
-                        const color = useSecondary ? secondaryColor : primaryColor;
+                        if (distance < effectRadius) {
+                            const gridX = Math.floor(px / pixelSize) * pixelSize;
+                            const gridY = Math.floor(py / pixelSize) * pixelSize;
+                            const key = `${gridX},${gridY}`;
 
-                        const existing = pixels.get(key);
-                        if (!existing || existing.opacity < opacity) {
-                            pixels.set(key, { x: gridX, y: gridY, opacity, color });
+                            const distanceFactor = 1 - (distance / effectRadius);
+                            const opacity = distanceFactor * glowIntensity;
+                            const useSecondary = Math.random() > 0.7;
+                            const color = useSecondary ? secondaryColor : primaryColor;
+
+                            const existing = pixels.get(key);
+                            if (!existing || existing.opacity < opacity) {
+                                pixels.set(key, { x: gridX, y: gridY, opacity, color });
+                            }
                         }
                     }
                 }
             }
-        }
 
-        pixels.forEach((pixel, key) => {
-            const rgb = hexToRgb(pixel.color);
+            pixels.forEach((pixel, key) => {
+                const rgb = hexToRgb(pixel.color);
 
-            const glowSize = pixelSize * 2;
-            const gradient = ctx.createRadialGradient(
-                pixel.x + pixelSize / 2, pixel.y + pixelSize / 2, 0,
-                pixel.x + pixelSize / 2, pixel.y + pixelSize / 2, glowSize
-            );
-            gradient.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${pixel.opacity * 0.3})`);
-            gradient.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
+                const glowSize = pixelSize * 2;
+                const gradient = ctx.createRadialGradient(
+                    pixel.x + pixelSize / 2, pixel.y + pixelSize / 2, 0,
+                    pixel.x + pixelSize / 2, pixel.y + pixelSize / 2, glowSize
+                );
+                gradient.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${pixel.opacity * 0.3})`);
+                gradient.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
 
-            ctx.fillStyle = gradient;
-            ctx.fillRect(pixel.x - pixelSize / 2, pixel.y - pixelSize / 2, pixelSize * 2, pixelSize * 2);
+                ctx.fillStyle = gradient;
+                ctx.fillRect(pixel.x - pixelSize / 2, pixel.y - pixelSize / 2, pixelSize * 2, pixelSize * 2);
 
-            ctx.fillStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${pixel.opacity})`;
-            ctx.fillRect(pixel.x, pixel.y, pixelSize - 1, pixelSize - 1);
+                ctx.fillStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${pixel.opacity})`;
+                ctx.fillRect(pixel.x, pixel.y, pixelSize - 1, pixelSize - 1);
 
-            pixel.opacity *= fadeSpeed;
+                pixel.opacity *= fadeSpeed;
 
-            if (pixel.opacity < 0.01) {
-                pixels.delete(key);
-            }
-        });
+                if (pixel.opacity < 0.01) {
+                    pixels.delete(key);
+                }
+            });
+
+            animationRef.current = requestAnimationFrame(draw);
+        };
 
         animationRef.current = requestAnimationFrame(draw);
+        return () => {
+            active = false;
+            cancelAnimationFrame(animationRef.current);
+        };
     }, [pixelSize, effectRadius, primaryColor, secondaryColor, glowIntensity, fadeSpeed]);
 
     useEffect(() => {
@@ -121,11 +132,6 @@ export function MousePixelTrail({
         window.addEventListener("resize", handleResize);
         return () => window.removeEventListener("resize", handleResize);
     }, []);
-
-    useEffect(() => {
-        animationRef.current = requestAnimationFrame(draw);
-        return () => cancelAnimationFrame(animationRef.current);
-    }, [draw]);
 
     useEffect(() => {
         const handleMouseMove = (e: MouseEvent) => {
