@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -293,6 +294,9 @@ func (h *RoundHandler) CloseRound(w http.ResponseWriter, r *http.Request) {
 	}, "Round closed and teams qualified")
 }
 
+// errTeamEliminated indicates an attempt to promote an already-eliminated team
+var errTeamEliminated = errors.New("eliminated teams cannot be promoted")
+
 // PromoteTeam manually promotes a team to the next round
 func (h *RoundHandler) PromoteTeam(w http.ResponseWriter, r *http.Request) {
 	eventID, ok := middleware.GetEventIDFromContext(r.Context())
@@ -333,6 +337,14 @@ func (h *RoundHandler) PromoteTeam(w http.ResponseWriter, r *http.Request) {
 	defer session.EndSession(r.Context())
 
 	callback := func(sessCtx mongo.SessionContext) (interface{}, error) {
+		// Reject promotion if the team is already eliminated in this round
+		status, err := models.GetTeamRoundStatus(sessCtx, eventID, teamID, roundNum)
+		if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, err
+		}
+		if err == nil && status.Status == models.RoundStatusEliminated {
+			return nil, errTeamEliminated
+		}
 		// Promote the team (Round N)
 		if err := models.ManuallyPromoteTeam(sessCtx, eventID, teamID, adminClaims.AdminID, roundNum, req.Notes); err != nil {
 			return nil, err
@@ -348,6 +360,10 @@ func (h *RoundHandler) PromoteTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := session.WithTransaction(r.Context(), callback); err != nil {
+		if errors.Is(err, errTeamEliminated) {
+			respondError(w, http.StatusConflict, "Eliminated teams cannot be promoted")
+			return
+		}
 		respondError(w, http.StatusInternalServerError, "Failed to promote team: "+err.Error())
 		return
 	}
