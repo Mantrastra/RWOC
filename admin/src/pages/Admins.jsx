@@ -648,6 +648,7 @@ const Admins = () => {
             <input
               type="password"
               name="new_password"
+              autoComplete="new-password"
               value={resetPasswordData.new_password}
               onChange={handleResetPasswordChange}
               placeholder="Minimum 8 characters"
@@ -664,6 +665,7 @@ const Admins = () => {
             <input
               type="password"
               name="confirm_password"
+              autoComplete="new-password"
               value={resetPasswordData.confirm_password}
               onChange={handleResetPasswordChange}
               placeholder="Confirm new password"
