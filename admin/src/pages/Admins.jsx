@@ -13,6 +13,8 @@ import {
   XCircle,
   Key,
   AlertCircle,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -59,6 +61,9 @@ const Admins = () => {
     new_password: "",
     confirm_password: "",
   });
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -507,16 +512,29 @@ const Admins = () => {
             <label className="text-sm font-medium text-foreground">
               Password *
             </label>
-            <input
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleInputChange}
-              placeholder="Minimum 8 characters"
-              required
-              minLength={8}
-              className="w-full px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
-            />
+            <div className="relative">
+              <input
+                type={showCreatePassword ? "text" : "password"}
+                name="password"
+                value={formData.password}
+                onChange={handleInputChange}
+                placeholder="Minimum 8 characters"
+                required
+                minLength={8}
+                className="w-full px-4 py-2.5 pr-12 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCreatePassword(!showCreatePassword)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                {showCreatePassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -636,31 +654,57 @@ const Admins = () => {
             <label className="text-sm font-medium text-foreground">
               New Password *
             </label>
-            <input
-              type="password"
-              name="new_password"
-              value={resetPasswordData.new_password}
-              onChange={handleResetPasswordChange}
-              placeholder="Minimum 8 characters"
-              required
-              minLength={8}
-              className="w-full px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
-            />
+            <div className="relative">
+              <input
+                type={showNewPassword ? "text" : "password"}
+                name="new_password"
+                value={resetPasswordData.new_password}
+                onChange={handleResetPasswordChange}
+                placeholder="Minimum 8 characters"
+                required
+                minLength={8}
+                className="w-full px-4 py-2.5 pr-12 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword(!showNewPassword)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                {showNewPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2">
             <label className="text-sm font-medium text-foreground">
               Confirm Password *
             </label>
-            <input
-              type="password"
-              name="confirm_password"
-              value={resetPasswordData.confirm_password}
-              onChange={handleResetPasswordChange}
-              placeholder="Confirm new password"
-              required
-              className="w-full px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
-            />
+            <div className="relative">
+              <input
+                type={showConfirmPassword ? "text" : "password"}
+                name="confirm_password"
+                value={resetPasswordData.confirm_password}
+                onChange={handleResetPasswordChange}
+                placeholder="Confirm new password"
+                required
+                className="w-full px-4 py-2.5 pr-12 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                {showConfirmPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="flex justify-end gap-3 pt-4 border-t border-border">

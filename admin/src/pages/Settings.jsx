@@ -27,6 +27,7 @@ const Settings = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Profile form state
   const [profileData, setProfileData] = useState({
@@ -353,17 +354,30 @@ const Settings = () => {
                   <label className="text-sm font-medium text-foreground">
                     Confirm New Password
                   </label>
-                  <input
-                    type="password"
-                    name="confirm_password"
-                    value={passwordData.confirm_password}
-                    onChange={handlePasswordChange}
-                    className={`w-full px-4 py-2.5 bg-secondary/50 border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)] ${
-                      passwordErrors.confirm_password
-                        ? "border-red-500"
-                        : "border-border"
-                    }`}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showConfirmPassword ? "text" : "password"}
+                      name="confirm_password"
+                      value={passwordData.confirm_password}
+                      onChange={handlePasswordChange}
+                      className={`w-full px-4 py-2.5 pr-12 bg-secondary/50 border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)] ${
+                        passwordErrors.confirm_password
+                          ? "border-red-500"
+                          : "border-border"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                   {passwordErrors.confirm_password && (
                     <p className="text-xs text-red-400 flex items-center gap-1">
                       <AlertCircle className="h-3 w-3" />
