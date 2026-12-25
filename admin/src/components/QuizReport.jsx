@@ -17,7 +17,8 @@ const QuizReport = ({ quizId, onBack }) => {
   const fetchResults = async () => {
     try {
       const res = await quizzesApi.getResults(eventSlug, quizId);
-      setResults(res.data?.data || res.data || []);
+      const data = res.data?.data ?? res.data;
+      setResults(Array.isArray(data) ? data : data?.results || []);
     } catch (err) {
       console.error(err);
       setError("Failed to fetch results");
@@ -86,45 +87,56 @@ const QuizReport = ({ quizId, onBack }) => {
                     color: "var(--text-muted)",
                   }}
                 >
-                  No one has attempted this quiz yet.
+                  No teams registered for this event yet.
                 </td>
               </tr>
             ) : (
-              results.map((result, index) => (
-                <tr
-                  key={result._id}
-                  style={{
-                    borderBottom: "1px solid var(--border)",
-                    background:
-                      index < 3 ? "rgba(99, 102, 241, 0.05)" : "transparent",
-                  }}
-                >
-                  <td style={{ padding: "1rem", fontWeight: "bold" }}>
-                    #{index + 1}
-                  </td>
-                  <td style={{ padding: "1rem", color: "var(--primary)" }}>
-                    {result.teamId?.teamName || "Unknown Team"}
-                  </td>
-                  <td style={{ padding: "1rem" }}>
-                    {result.teamId?.collegeName || "-"}
-                  </td>
-                  <td style={{ padding: "1rem" }}>
-                    {result.teamId?.teamLeader?.name || "-"}
-                  </td>
-                  <td style={{ padding: "1rem", fontWeight: "bold" }}>
-                    {result.score} / {result.total}
-                  </td>
-                  <td
+              results.map((result, index) => {
+                const hasAttempted = result.hasAttempted !== false;
+                const rank = hasAttempted ? (result.rank ?? index + 1) : null;
+                const attemptedTimestamp = result.submittedAt || result.createdAt;
+                return (
+                  <tr
+                    key={result._id || result.teamId?._id || index}
                     style={{
-                      padding: "1rem",
-                      fontSize: "0.9rem",
-                      color: "var(--text-muted)",
+                      borderBottom: "1px solid var(--border)",
+                      background:
+                        hasAttempted && rank <= 3
+                          ? "rgba(99, 102, 241, 0.05)"
+                          : "transparent",
                     }}
                   >
-                    {new Date(result.createdAt).toLocaleString()}
-                  </td>
-                </tr>
-              ))
+                    <td style={{ padding: "1rem", fontWeight: "bold" }}>
+                      {hasAttempted ? `#${rank}` : "-"}
+                    </td>
+                    <td style={{ padding: "1rem", color: "var(--primary)" }}>
+                      {result.teamId?.teamName || "Unknown Team"}
+                    </td>
+                    <td style={{ padding: "1rem" }}>
+                      {result.teamId?.collegeName || "-"}
+                    </td>
+                    <td style={{ padding: "1rem" }}>
+                      {result.teamId?.teamLeader?.name || "-"}
+                    </td>
+                    <td style={{ padding: "1rem", fontWeight: "bold" }}>
+                      {hasAttempted
+                        ? `${result.totalScore ?? result.score ?? 0} / ${result.total ?? "-"}`
+                        : "Not Attempted"}
+                    </td>
+                    <td
+                      style={{
+                        padding: "1rem",
+                        fontSize: "0.9rem",
+                        color: "var(--text-muted)",
+                      }}
+                    >
+                      {hasAttempted && attemptedTimestamp
+                        ? new Date(attemptedTimestamp).toLocaleString()
+                        : "Not Attempted"}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

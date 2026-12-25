@@ -13,6 +13,7 @@ import (
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -538,7 +539,8 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	}, "Quiz submitted successfully")
 }
 
-// GetQuizResults returns results for a quiz
+// GetQuizResults returns the full participation report for a quiz, including
+// registered teams that have not yet submitted quiz results.
 func (h *QuizHandler) GetQuizResults(w http.ResponseWriter, r *http.Request) {
 	id, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
 	if err != nil {
@@ -551,29 +553,23 @@ func (h *QuizHandler) GetQuizResults(w http.ResponseWriter, r *http.Request) {
 	// Get quiz info
 	quizColl := config.GetCollection(models.GetQuizCollectionName())
 	var quiz models.Quiz
-	quizColl.FindOne(ctx, bson.M{"_id": id}).Decode(&quiz)
-
-	if quiz.IsLive() {
-		// For live quizzes, use leaderboard format
-		results, err := models.GetLeaderboard(ctx, id, 100)
-		if err != nil {
-			respondError(w, http.StatusInternalServerError, "Failed to fetch leaderboard")
-			return
-		}
-
-		respondSuccess(w, http.StatusOK, map[string]interface{}{
-			"quiz": map[string]interface{}{
-				"title":          quiz.Title,
-				"totalQuestions": len(quiz.Questions),
-			},
-			"results":           results,
-			"totalParticipants": len(results),
-		}, "")
+	if err := quizColl.FindOne(ctx, bson.M{"_id": id}).Decode(&quiz); err != nil {
+		respondError(w, http.StatusNotFound, "Quiz not found")
 		return
 	}
 
-	// For static quizzes, return simple results
-	results, err := models.GetResultsByQuiz(ctx, id)
+	eventID, hasEventID := middleware.GetEventIDFromContext(ctx)
+	if hasEventID && !eventID.IsZero() && !quiz.EventID.IsZero() && quiz.EventID != eventID {
+		respondError(w, http.StatusNotFound, "Quiz not found in this event")
+		return
+	}
+
+	targetEventID := quiz.EventID
+	if targetEventID.IsZero() {
+		targetEventID = eventID
+	}
+
+	results, attemptedCount, err := models.GetQuizParticipationResults(ctx, targetEventID, id, len(quiz.Questions))
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to fetch results")
 		return
@@ -582,6 +578,20 @@ func (h *QuizHandler) GetQuizResults(w http.ResponseWriter, r *http.Request) {
 	if results == nil {
 		results = []bson.M{}
 	}
+
+	if quiz.IsLive() {
+		respondSuccess(w, http.StatusOK, map[string]interface{}{
+			"quiz": map[string]interface{}{
+				"title":          quiz.Title,
+				"totalQuestions": len(quiz.Questions),
+			},
+			"results":           results,
+			"totalParticipants": len(results),
+			"attemptedCount":    attemptedCount,
+		}, "")
+		return
+	}
+
 	respondSuccess(w, http.StatusOK, results, "")
 }
 
@@ -701,18 +711,31 @@ func (h *QuizHandler) GetTeamAnswers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get result
-	resultColl := config.GetCollection(models.GetResultCollectionName())
-	var result models.Result
-	if err := resultColl.FindOne(ctx, bson.M{"quizId": quizID, "teamId": teamID}).Decode(&result); err != nil {
-		respondError(w, http.StatusNotFound, "Team result not found")
-		return
-	}
-
 	// Get team
 	teamColl := config.GetCollection("teams")
 	var team models.Team
-	teamColl.FindOne(ctx, bson.M{"_id": teamID}).Decode(&team)
+	if err := teamColl.FindOne(ctx, bson.M{"_id": teamID, "eventId": eventID}).Decode(&team); err != nil {
+		respondError(w, http.StatusNotFound, "Team not found")
+		return
+	}
+
+	// Get result (gracefully handle teams that haven't attempted the quiz yet)
+	resultColl := config.GetCollection(models.GetResultCollectionName())
+	var result models.Result
+	hasAttempted := true
+	if err := resultColl.FindOne(ctx, bson.M{"quizId": quizID, "teamId": teamID}).Decode(&result); err != nil {
+		if err == mongo.ErrNoDocuments {
+			hasAttempted = false
+			result = models.Result{
+				QuizID:     quizID,
+				TeamID:     teamID,
+				Unanswered: len(quiz.Questions),
+			}
+		} else {
+			respondError(w, http.StatusInternalServerError, "Failed to fetch team result")
+			return
+		}
+	}
 
 	// Build detailed answers
 	var detailedAnswers []map[string]interface{}
@@ -756,6 +779,7 @@ func (h *QuizHandler) GetTeamAnswers(w http.ResponseWriter, r *http.Request) {
 			"teamName":    team.TeamName,
 			"collegeName": team.CollegeName,
 		},
+		"hasAttempted":   hasAttempted,
 		"totalScore":     result.TotalScore,
 		"correctAnswers": result.CorrectAnswers,
 		"wrongAnswers":   result.WrongAnswers,
