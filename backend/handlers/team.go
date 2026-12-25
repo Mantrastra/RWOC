@@ -154,6 +154,7 @@ func (h *TeamHandler) CreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	team.TeamID = teamID
 	team.ID = primitive.NewObjectID()
+	team.IsActive = true
 	team.CreatedAt = time.Now()
 	team.UpdatedAt = time.Now()
 
@@ -236,7 +237,13 @@ func UpdateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var update bson.M
-	json.NewDecoder(r.Body).Decode(&update)
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil || update == nil {
+		respondJSON(w, 400, map[string]interface{}{"success": false, "error": "Invalid request body"})
+		return
+	}
+	delete(update, "_id")
+	delete(update, "eventId")
+	delete(update, "password")
 	update["updatedAt"] = time.Now()
 
 	coll := config.GetCollection("teams")
@@ -325,7 +332,11 @@ func (h *TeamHandler) LoginTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	tokenString, _ := token.SignedString([]byte(config.AppConfig.JWTSecret))
+	tokenString, err := token.SignedString([]byte(config.AppConfig.JWTSecret))
+	if err != nil {
+		respondError(w, http.StatusInternalServerError, "Failed to generate authentication token")
+		return
+	}
 
 	respondSuccess(w, http.StatusOK, map[string]interface{}{
 		"token": tokenString,

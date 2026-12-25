@@ -107,8 +107,12 @@ func (tm *TimerManager) HandleTimeout(quizID string, questionIndex int, autoAdva
 
 	slog.Info("[Timer] Question timed out", "quizId", quizID, "questionIndex", questionIndex)
 
-	// Auto-advance to next question or end quiz
+	// Auto-advance only if the quiz is still live
 	if autoAdvance {
+		if quiz.Status != models.QuizStatusLive {
+			slog.Info("[Timer] Skipping auto-advance because quiz is not live", "quizId", quizID, "status", quiz.Status)
+			return
+		}
 		nextIndex := questionIndex + 1
 		if nextIndex >= len(quiz.Questions) {
 			// End quiz

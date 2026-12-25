@@ -1,21 +1,36 @@
 package handlers
 
 import (
-	"context"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/vknow360/Rwoc_Backend/config"
+	"github.com/vknow360/Rwoc_Backend/middleware"
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
+func toInt(v interface{}) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int32:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case float64:
+		return int(n), true
+	default:
+		return 0, false
+	}
+}
+
 // GetAnalyticsOverview returns high-level dashboard stats
 func GetAnalyticsOverview(w http.ResponseWriter, r *http.Request) {
-	ctx := context.Background()
+	ctx := r.Context()
 	teamsColl := config.GetCollection("teams")
 	quizzesColl := config.GetCollection(models.GetQuizCollectionName())
 	resultsColl := config.GetCollection(models.GetResultCollectionName())
@@ -41,8 +56,11 @@ func GetAnalyticsOverview(w http.ResponseWriter, r *http.Request) {
 		AvgScore         float64 `bson:"avgScore"`
 		TotalSubmissions int64   `bson:"totalSubmissions"`
 	}
-	if err == nil && cursor.Next(ctx) {
-		cursor.Decode(&avgResult)
+	if err == nil && cursor != nil {
+		defer cursor.Close(ctx)
+		if cursor.Next(ctx) {
+			cursor.Decode(&avgResult)
+		}
 	}
 
 	respondJSON(w, 200, map[string]interface{}{
@@ -68,13 +86,19 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := context.Background()
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondJSON(w, 400, map[string]interface{}{"success": false, "error": "Event context not found"})
+		return
+	}
+
+	ctx := r.Context()
 	quizColl := config.GetCollection(models.GetQuizCollectionName())
 	resultsColl := config.GetCollection(models.GetResultCollectionName())
 
-	// Get Quiz Details
+	// Get Quiz Details scoped to event
 	var quiz models.Quiz
-	if err := quizColl.FindOne(ctx, bson.M{"_id": quizID}).Decode(&quiz); err != nil {
+	if err := quizColl.FindOne(ctx, bson.M{"_id": quizID, "eventId": eventID}).Decode(&quiz); err != nil {
 		respondJSON(w, 404, map[string]interface{}{"success": false, "error": "Quiz not found"})
 		return
 	}
@@ -91,19 +115,21 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		}}},
 	}
 
-	statsCursor, _ := resultsColl.Aggregate(ctx, pipeline)
+	statsCursor, err := resultsColl.Aggregate(ctx, pipeline)
 	var stats struct {
 		AvgScore float64 `bson:"avgScore"`
 		MinScore int     `bson:"minScore"`
 		MaxScore int     `bson:"maxScore"`
 		Count    int     `bson:"count"`
 	}
-	if statsCursor.Next(ctx) {
-		statsCursor.Decode(&stats)
+	if err == nil && statsCursor != nil {
+		defer statsCursor.Close(ctx)
+		if statsCursor.Next(ctx) {
+			statsCursor.Decode(&stats)
+		}
 	}
 
 	// Question Analysis (Hardest/Easiest)
-	// We need to unwind answers to analyze them
 	questionPipeline := mongo.Pipeline{
 		{{Key: "$match", Value: bson.M{"quizId": quizID}}},
 		{{Key: "$unwind", Value: "$answers"}},
@@ -116,18 +142,24 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
 	}
 
-	qCursor, _ := resultsColl.Aggregate(ctx, questionPipeline)
+	qCursor, err := resultsColl.Aggregate(ctx, questionPipeline)
 	var questionStats []bson.M
-	qCursor.All(ctx, &questionStats)
+	if err == nil && qCursor != nil {
+		defer qCursor.Close(ctx)
+		qCursor.All(ctx, &questionStats)
+	}
 
 	// Map aggregated data back to question text
 	var questionsAnalysis []map[string]interface{}
 	for _, qs := range questionStats {
-		idx := int(qs["_id"].(int32))
+		idx, okIdx := toInt(qs["_id"])
+		correct, okCorrect := toInt(qs["correctCount"])
+		total, okTotal := toInt(qs["totalAttempts"])
+		if !okIdx || !okCorrect || !okTotal {
+			continue
+		}
 		if idx >= 0 && idx < len(quiz.Questions) {
 			q := quiz.Questions[idx]
-			correct := qs["correctCount"].(int32)
-			total := qs["totalAttempts"].(int32)
 			percentage := 0.0
 			if total > 0 {
 				percentage = float64(correct) / float64(total) * 100
