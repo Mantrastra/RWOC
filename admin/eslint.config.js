@@ -23,7 +23,13 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]|^motion$', argsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    files: ['src/context/**/*.{js,jsx}', 'src/components/ui/button.jsx'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
     },
   },
 ])

@@ -62,7 +62,7 @@ const Analytics = () => {
 
   // Stat Card Component
   const StatCard = ({
-    icon: Icon,
+    icon: _Icon,
     label,
     value,
     subValue,
@@ -77,7 +77,7 @@ const Analytics = () => {
         <div
           className={`w-${large ? 14 : 12} h-${large ? 14 : 12} rounded-xl bg-${color}-500/20 flex items-center justify-center`}
         >
-          <Icon
+          <_Icon
             className={`h-${large ? 7 : 6} w-${large ? 7 : 6} text-${color}-400`}
           />
         </div>

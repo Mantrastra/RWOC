@@ -26,7 +26,7 @@ const Quizzes = () => {
   const [loading, setLoading] = useState(false);
   const jsonFileInputRef = useRef(null);
   const navigate = useNavigate();
-  const { eventSlug, selectedEvent } = useEvent();
+  const { eventSlug } = useEvent();
   const { error: showError, success } = useToast();
 
   useEffect(() => {

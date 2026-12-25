@@ -1,5 +1,5 @@
 import { FileText, Radio, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import CreateQuiz from "../components/CreateQuiz";
 import Quiz2Admin from "../components/Quiz2Admin";
 import QuizList from "../components/QuizList";
@@ -19,13 +19,7 @@ export default function AdminDashboard() {
   const [view, setView] = useState("list"); // list, create, report
   const [reportQuizId, setReportQuizId] = useState(null);
 
-  useEffect(() => {
-    if (activeTab === "quiz1" && eventSlug) {
-      fetchQuizzes();
-    }
-  }, [activeTab, eventSlug]);
-
-  const fetchQuizzes = async () => {
+  const fetchQuizzes = useCallback(async () => {
     if (!eventSlug) return;
     try {
       const res = await quizzesApi.getAll(eventSlug);
@@ -34,7 +28,28 @@ export default function AdminDashboard() {
       console.error("Error fetching quizzes:", error);
       showError("Failed to fetch quizzes");
     }
-  };
+  }, [eventSlug, showError]);
+
+  useEffect(() => {
+    if (activeTab !== "quiz1" || !eventSlug) return;
+    let cancelled = false;
+    quizzesApi
+      .getAll(eventSlug)
+      .then((res) => {
+        if (!cancelled) {
+          setQuizzes(res.data?.data || res.data || []);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error("Error fetching quizzes:", error);
+          showError("Failed to fetch quizzes");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, eventSlug, showError]);
 
   const fetchTeams = async () => {
     if (!eventSlug) return;

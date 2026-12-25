@@ -62,10 +62,6 @@ export const quizzesApi = {
   deleteResult: (eventSlug, quizId, teamId) =>
     api.delete(`/${eventSlug}/quiz/${quizId}/team/${teamId}`),
 
-  // Promote teams to Round 2
-  promoteTeams: (eventSlug, quizId, limit) =>
-    api.post(`/${eventSlug}/quiz/${quizId}/qualify`, { quizId, limit }),
-
   // Update team's score manually
   updateTeamScore: (eventSlug, quizId, teamId, data) =>
     api.put(`/${eventSlug}/quiz/${quizId}/team/${teamId}/score`, data),

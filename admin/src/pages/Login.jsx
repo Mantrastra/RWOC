@@ -57,7 +57,7 @@ const Login = () => {
       } else {
         setError(result.error || "Invalid credentials");
       }
-    } catch (err) {
+    } catch {
       setError("An unexpected error occurred. Please try again.");
     } finally {
       setIsLoading(false);

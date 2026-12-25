@@ -77,7 +77,7 @@ const Admins = () => {
     try {
       const response = await adminApi.listAdmins();
       setAdmins(response.data?.data || response.data?.admins || []);
-    } catch (err) {
+    } catch {
       showError("Failed to fetch admins");
     } finally {
       setLoading(false);
