@@ -70,9 +70,12 @@ func (s *quizService) EndQuiz(ctx context.Context, quizID primitive.ObjectID) ([
 
 	// Calculate final rankings
 	resultColl := config.GetCollection(models.GetResultCollectionName())
-	cursor, _ := resultColl.Find(ctx, bson.M{"quizId": quizID})
-	var results []models.Result
-	cursor.All(ctx, &results)
+	cursor, err := resultColl.Find(ctx, bson.M{"quizId": quizID})
+	if err == nil && cursor != nil {
+		defer cursor.Close(ctx)
+		var results []models.Result
+		cursor.All(ctx, &results)
+	}
 	// Sorting logic could go here, but models.GetLeaderboard is already used
 
 	leaderboard, err := models.GetLeaderboard(ctx, quizID, 10)

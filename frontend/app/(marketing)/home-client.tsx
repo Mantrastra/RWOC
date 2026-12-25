@@ -612,9 +612,9 @@ export default function HomeClient() {
               },
             ].map((item, i) => {
               const badgeColors = [
-                { border: "border-cyan-500", text: "text-cyan-400" },
-                { border: "border-pink-500", text: "text-pink-400" },
-                { border: "border-red-500", text: "text-red-400" },
+                { border: "border-cyan-500", text: "text-cyan-400", groupHover: "group-hover:text-cyan-400" },
+                { border: "border-pink-500", text: "text-pink-400", groupHover: "group-hover:text-pink-400" },
+                { border: "border-red-500", text: "text-red-400", groupHover: "group-hover:text-red-400" },
               ];
               const badge = badgeColors[i];
 
@@ -644,7 +644,7 @@ export default function HomeClient() {
                       </div>
                     </div>
 
-                    <h3 className={`text-xl font-bold text-white mb-3 group-hover:${badge.text} transition-colors`}>
+                    <h3 className={`text-xl font-bold text-white mb-3 ${badge.groupHover} transition-colors`}>
                       {item.title}
                     </h3>
                     <p className="text-gray-400">

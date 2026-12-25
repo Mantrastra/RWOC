@@ -891,11 +891,17 @@ func (h *IssueHandler) GetRound2Leaderboard(w http.ResponseWriter, r *http.Reque
 		// Normalize for frontend
 		var normalized []map[string]interface{}
 		for i, entry := range lb {
+			teamName := ""
+			collegeName := ""
+			if entry.Team != nil {
+				teamName = entry.Team.TeamName
+				collegeName = entry.Team.CollegeName
+			}
 			normalized = append(normalized, map[string]interface{}{
 				"rank":        i + 1,
 				"teamId":      entry.TeamID,
-				"teamName":    entry.Team.TeamName,
-				"collegeName": entry.Team.CollegeName,
+				"teamName":    teamName,
+				"collegeName": collegeName,
 				"totalPoints": entry.TotalScore,
 				"meta":        map[string]interface{}{"correct": entry.CorrectAnswers},
 			})
@@ -1070,12 +1076,16 @@ func (h *IssueHandler) AdjustTeamPoints(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	teamID, _ := primitive.ObjectIDFromHex(req.TeamID)
+	teamID, err := primitive.ObjectIDFromHex(req.TeamID)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
 
 	ctx := r.Context()
 	adminClaims := ctx.Value("adminClaims").(*models.AdminClaims)
 
-	err := models.AwardPoints(ctx, eventID, teamID, primitive.NilObjectID, adminClaims.AdminID, req.Points, models.PointReasonAdjustment, req.Notes)
+	err = models.AwardPoints(ctx, eventID, teamID, primitive.NilObjectID, adminClaims.AdminID, req.Points, models.PointReasonAdjustment, req.Notes)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to adjust points")
 		return
@@ -1094,7 +1104,11 @@ func (h *IssueHandler) CheckRound2Access(w http.ResponseWriter, r *http.Request)
 	}
 
 	teamIDStr := r.URL.Query().Get("teamId")
-	teamID, _ := primitive.ObjectIDFromHex(teamIDStr)
+	teamID, err := primitive.ObjectIDFromHex(teamIDStr)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
 
 	qualified := models.IsTeamQualifiedForRound2(r.Context(), eventID, teamID)
 

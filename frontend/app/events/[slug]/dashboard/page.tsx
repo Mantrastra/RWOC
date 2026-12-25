@@ -346,6 +346,28 @@ export default function DashboardPage({ params }) {
         {/* Quick Actions */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {quickActions.map((action, i) => (
+            const actionColorStyles = {
+              cyan: {
+                card: "hover:border-cyan-500/30",
+                box: "bg-cyan-500/10 border-cyan-500/20",
+                icon: "text-cyan-400",
+              },
+              green: {
+                card: "hover:border-green-500/30",
+                box: "bg-green-500/10 border-green-500/20",
+                icon: "text-green-400",
+              },
+              purple: {
+                card: "hover:border-purple-500/30",
+                box: "bg-purple-500/10 border-purple-500/20",
+                icon: "text-purple-400",
+              },
+            }[action.color] || {
+              card: "hover:border-cyan-500/30",
+              box: "bg-cyan-500/10 border-cyan-500/20",
+              icon: "text-cyan-400",
+            };
+            return (
             <motion.div
               key={action.href}
               initial={{ opacity: 0, y: 20 }}
@@ -354,14 +376,14 @@ export default function DashboardPage({ params }) {
             >
               <Link href={action.href}>
                 <Card
-                  className={`group hover:border-${action.color}-500/30 transition-all cursor-pointer h-full`}
+                  className={`group ${actionColorStyles.card} transition-all cursor-pointer h-full`}
                 >
                   <CardContent className="p-4 flex flex-col items-center text-center">
                     <div
-                      className={`p-3 rounded-xl bg-${action.color}-500/10 border border-${action.color}-500/20 mb-3`}
+                      className={`p-3 rounded-xl ${actionColorStyles.box} border mb-3`}
                     >
                       <action.icon
-                        className={`w-6 h-6 text-${action.color}-400`}
+                        className={`w-6 h-6 ${actionColorStyles.icon}`}
                       />
                     </div>
                     <p className="font-medium text-white group-hover:text-cyan-400 transition-colors">
@@ -379,7 +401,8 @@ export default function DashboardPage({ params }) {
                 </Card>
               </Link>
             </motion.div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Live Quiz Banner */}

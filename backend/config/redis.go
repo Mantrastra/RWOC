@@ -135,31 +135,22 @@ func (r *Quiz2RedisOps) MarkAnswerSubmitted(ctx context.Context, quizID, teamID 
 	if !IsRedisAvailable() {
 		return true, nil
 	}
-	key := r.key(quizID, fmt.Sprintf("a%d", questionIdx))
-	offset := r.teamOffset(teamID)
-
-	wasSet, err := RedisClient.GetBit(ctx, key, offset).Result()
+	key := r.key(quizID, fmt.Sprintf("as%d", questionIdx))
+	added, err := RedisClient.SAdd(ctx, key, teamID).Result()
 	if err != nil {
 		return true, nil
 	}
-	if wasSet == 1 {
-		return false, nil
-	}
-
-	pipe := RedisClient.Pipeline()
-	pipe.SetBit(ctx, key, offset, 1)
-	pipe.Expire(ctx, key, TTLSubmitted)
-	pipe.Exec(ctx)
-	return true, nil
+	RedisClient.Expire(ctx, key, TTLSubmitted)
+	return added == 1, nil
 }
 
 func (r *Quiz2RedisOps) HasSubmittedAnswer(ctx context.Context, quizID, teamID string, questionIdx int) bool {
 	if !IsRedisAvailable() {
 		return false
 	}
-	key := r.key(quizID, fmt.Sprintf("a%d", questionIdx))
-	val, _ := RedisClient.GetBit(ctx, key, r.teamOffset(teamID)).Result()
-	return val == 1
+	key := r.key(quizID, fmt.Sprintf("as%d", questionIdx))
+	val, _ := RedisClient.SIsMember(ctx, key, teamID).Result()
+	return val
 }
 
 func (r *Quiz2RedisOps) AddConnectedTeam(ctx context.Context, quizID, teamID, socketID string) error {

@@ -49,11 +49,13 @@ interface UseQuizSocketV2Options {
 export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Options) {
     const wsRef = useRef<WebSocket | null>(null);
     const requestIdRef = useRef(0);
-    const pendingCallbacks = useRef<Map<string, (response: any) => void>>(new Map());
+    const pendingCallbacks = useRef<Map<string, { callback: (response: any) => void; timeoutId: ReturnType<typeof setTimeout> }>>(new Map());
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
+    const reconnectAttemptsRef = useRef(0);
 
     const [connected, setConnected] = useState(false);
     const [connecting, setConnecting] = useState(true);
-    const [reconnectAttempts, setReconnectAttempts] = useState(0);
     const [quizState, setQuizState] = useState<QuizState | null>(null);
     const [currentQuestion, setCurrentQuestion] = useState<CurrentQuestion | null>(null);
     const [teamScore, setTeamScore] = useState(0);
@@ -71,14 +73,13 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
 
         const requestId = callback ? `req-${++requestIdRef.current}` : undefined;
         if (requestId && callback) {
-            pendingCallbacks.current.set(requestId, callback);
-            // Timeout after 10 seconds
-            setTimeout(() => {
+            const timeoutId = setTimeout(() => {
                 if (pendingCallbacks.current.has(requestId)) {
                     pendingCallbacks.current.delete(requestId);
                     callback({ success: false, error: 'Request timeout' });
                 }
             }, 10000);
+            pendingCallbacks.current.set(requestId, { callback, timeoutId });
         }
 
         const message: any = { event, data: JSON.stringify(data || {}) };
@@ -95,19 +96,20 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
 
             // Handle response to pending request
             if (msg.requestId && pendingCallbacks.current.has(msg.requestId)) {
-                const callback = pendingCallbacks.current.get(msg.requestId);
+                const entry = pendingCallbacks.current.get(msg.requestId)!;
+                clearTimeout(entry.timeoutId);
                 pendingCallbacks.current.delete(msg.requestId);
-                callback?.(msg);
+                entry.callback(msg);
                 return;
             }
 
             // Handle events from server
             switch (msg.event) {
                 case 'quiz:started':
-                    setQuizState(prev => ({ ...prev!, status: 'live' }));
+                    setQuizState(prev => prev ? { ...prev, status: 'live' } : { status: 'live', currentQuestionIndex: 0, totalQuestions: 0 });
                     break;
 
-                case 'question:new':
+                case 'question:new': {
                     const q = msg.data;
                     setCurrentQuestion({
                         index: q.index,
@@ -119,24 +121,25 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                         hasAnswered: false,
                     });
                     setQuizState(prev => ({
-                        ...prev!,
                         status: 'live',
                         currentQuestionIndex: q.index,
                         totalQuestions: q.totalQuestions ?? prev?.totalQuestions ?? 0,
+                        title: prev?.title,
                     }));
                     setShowLeaderboard(false);
                     break;
+                }
 
                 case 'question:timeout':
                     setCurrentQuestion(prev => prev ? { ...prev, remainingTime: 0 } : null);
                     break;
 
                 case 'quiz:paused':
-                    setQuizState(prev => ({ ...prev!, status: 'paused' }));
+                    setQuizState(prev => prev ? { ...prev, status: 'paused' } : null);
                     break;
 
                 case 'quiz:resumed':
-                    setQuizState(prev => ({ ...prev!, status: 'live' }));
+                    setQuizState(prev => prev ? { ...prev, status: 'live' } : null);
                     break;
 
                 case 'leaderboard:show':
@@ -145,7 +148,7 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                     break;
 
                 case 'quiz:ended':
-                    setQuizState(prev => ({ ...prev!, status: 'completed' }));
+                    setQuizState(prev => prev ? { ...prev, status: 'completed' } : { status: 'completed', currentQuestionIndex: 0, totalQuestions: 0 });
                     if (msg.data?.leaderboard) {
                         setLeaderboard(msg.data.leaderboard);
                         setShowLeaderboard(true);
@@ -183,12 +186,13 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 if (!mounted) return;
                 setConnected(true);
                 setConnecting(false);
-                setReconnectAttempts(0);
+                reconnectAttemptsRef.current = 0;
 
                 // Join the quiz
-                sendMessage('team:join', { quizId, teamId }, (response) => {
+                const token = typeof window !== 'undefined' ? localStorage.getItem('teamToken') || '' : '';
+                sendMessage('team:join', { quizId, teamId, token }, (response) => {
                     if (!response.success) {
-                        onError?.(response.error || 'Failed to join quiz');
+                        onErrorRef.current?.(response.error || 'Failed to join quiz');
                         return;
                     }
 
@@ -211,10 +215,10 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 wsRef.current = null;
 
                 // Attempt reconnection
-                if (reconnectAttempts < 10) {
-                    const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
+                if (reconnectAttemptsRef.current < 10) {
+                    const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000);
                     reconnectTimeout = setTimeout(() => {
-                        setReconnectAttempts(prev => prev + 1);
+                        reconnectAttemptsRef.current += 1;
                         connect();
                     }, delay);
                 }
@@ -230,12 +234,33 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
         return () => {
             mounted = false;
             clearTimeout(reconnectTimeout);
+            pendingCallbacks.current.forEach(({ timeoutId }) => clearTimeout(timeoutId));
+            pendingCallbacks.current.clear();
             if (wsRef.current) {
                 wsRef.current.close();
                 wsRef.current = null;
             }
         };
-    }, [quizId, teamId, handleMessage, sendMessage, onError, reconnectAttempts]);
+    }, [quizId, teamId, handleMessage, sendMessage]);
+
+    // Countdown timer for active live question
+    const isLiveQuestionActive =
+        quizState?.status === 'live' &&
+        currentQuestion !== null &&
+        (currentQuestion.remainingTime ?? 0) > 0;
+
+    useEffect(() => {
+        if (!isLiveQuestionActive) return;
+
+        const timer = setInterval(() => {
+            setCurrentQuestion(prev => {
+                if (!prev || (prev.remainingTime ?? 0) <= 0) return prev;
+                return { ...prev, remainingTime: Math.max(0, (prev.remainingTime ?? 0) - 1) };
+            });
+        }, 1000);
+
+        return () => clearInterval(timer);
+    }, [isLiveQuestionActive]);
 
     // Submit answer
     const submitAnswer = useCallback((questionIndex: number, selectedOption: number): Promise<AnswerResult> => {

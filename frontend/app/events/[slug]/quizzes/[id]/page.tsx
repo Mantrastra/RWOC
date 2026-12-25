@@ -28,9 +28,16 @@ export default function QuizDetailPage({ params }) {
   const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
   const [liveAnswerResult, setLiveAnswerResult] = useState(null);
 
-  // Get team info for live quiz
-  const team = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem("team") || "{}") : {};
-  const teamId = team._id || team.id || "";
+  // Get team info for live quiz safely on client
+  const [teamId, setTeamId] = useState("");
+  useEffect(() => {
+    try {
+      const team = JSON.parse(localStorage.getItem("team") || "{}");
+      setTeamId(team._id || team.id || "");
+    } catch {
+      setTeamId("");
+    }
+  }, []);
 
   // WebSocket v2 hook for live quizzes
   const {
@@ -89,13 +96,13 @@ export default function QuizDetailPage({ params }) {
   }, [slug, id]);
 
   // Timer countdown (static quizzes)
+  const isTimerActive = quiz?.mode !== "live" && timeLeft !== null && timeLeft > 0;
   useEffect(() => {
-    if (quiz?.mode === "live") return;
-    if (timeLeft === null || timeLeft <= 0) return;
+    if (!isTimerActive) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
-        if (prev <= 1) {
+        if (prev === null || prev <= 1) {
           return 0;
         }
         return prev - 1;
@@ -103,7 +110,7 @@ export default function QuizDetailPage({ params }) {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft]);
+  }, [isTimerActive]);
   // Auto-submit when time runs out (static quizzes)
   useEffect(() => {
     if (quiz?.mode === "live") return;
@@ -140,10 +147,11 @@ export default function QuizDetailPage({ params }) {
         const selectedOption = answers[idx];
 
         // Find the index of the selected option
+        const opts = question.options || [];
         const optionText =
-          typeof question.options[0] === "string"
-            ? question.options
-            : question.options.map((opt) =>
+          typeof opts[0] === "string"
+            ? opts
+            : opts.map((opt) =>
               typeof opt === "string" ? opt : opt?.text,
             );
 
@@ -186,24 +194,6 @@ export default function QuizDetailPage({ params }) {
       setError(err.message || "Failed to submit answer");
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/joho/godotenv"
 )
@@ -33,16 +34,20 @@ type Config struct {
 var AppConfig *Config
 
 // WebSocket runtime control
-var websocketEnabled = true
+var websocketEnabled atomic.Bool
+
+func init() {
+	websocketEnabled.Store(true)
+}
 
 // IsWebSocketEnabled returns whether WebSocket connections are allowed
 func IsWebSocketEnabled() bool {
-	return websocketEnabled
+	return websocketEnabled.Load()
 }
 
 // SetWebSocketEnabled enables or disables WebSocket connections
 func SetWebSocketEnabled(enabled bool) {
-	websocketEnabled = enabled
+	websocketEnabled.Store(enabled)
 }
 
 func Load() *Config {

@@ -217,7 +217,7 @@ export default function IssueDetailPage({ params }) {
     !isWaiting &&
     !wasRejected &&
     !alreadyCompleted &&
-    activeAssignments < (issue?.maxAssignees || issue?.maxTeams || 1);
+    activeAssignments < (issue?.maxAssignees || issue?.maxTeams || 3);
   // Only allow withdraw/submitPR for active assignments (not rejected/approved)
   const canWithdraw = isAssignedToTeam && issue?.status !== 'resolved';
   const canSubmitPR = isAssignedToTeam && issue?.status !== 'resolved';
@@ -441,7 +441,7 @@ export default function IssueDetailPage({ params }) {
                   <div className="flex justify-between text-xs">
                     <span className="text-neutral-400">Assignment Slots</span>
                     <span className="text-white font-medium">
-                      {activeAssignments} / {issue?.maxAssignees || 3} working
+                      {activeAssignments} / {issue?.maxAssignees || issue?.maxTeams || 3} working
                     </span>
                   </div>
                   <div className="flex justify-between text-xs">

@@ -28,8 +28,13 @@ func handleTeamJoin(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid request"}
 		}
 
-		if req.QuizID == "" || req.TeamID == "" {
-			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId or teamId"}
+		if req.QuizID == "" || req.TeamID == "" || req.Token == "" {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId, teamId, or token"}
+		}
+
+		claims, err := models.ValidateTeamToken(req.Token)
+		if err != nil || claims.TeamID.IsZero() || claims.TeamID.Hex() != req.TeamID {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: invalid team token"}
 		}
 
 		ctx := context.Background()
@@ -232,6 +237,13 @@ func handleTeamSubmitAnswer(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Answer already submitted"}
 		}
 
+		if req.QuestionIndex < 0 || req.QuestionIndex >= len(quiz.Questions) {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid question index"}
+		}
+		if quiz.QuestionStartedAt == nil {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Question has not started yet"}
+		}
+
 		// Validate timing (1 second grace period)
 		question := quiz.Questions[req.QuestionIndex]
 		elapsed := time.Since(*quiz.QuestionStartedAt).Milliseconds()
@@ -260,7 +272,11 @@ func handleTeamSubmitAnswer(hub *Hub) EventHandler {
 		}
 
 		// Update result in MongoDB
-		result, _ := models.UpdateLiveScore(bgCtx, quizOID, teamOID, answer)
+		result, err := models.UpdateLiveScore(bgCtx, quizOID, teamOID, answer)
+		if err != nil {
+			slog.Error("[WS] Failed to update live score", "error", err)
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Failed to save answer"}
+		}
 
 		// Update Redis leaderboard
 		config.Quiz2Redis.UpdateLeaderboard(bgCtx, ctx.QuizID, ctx.TeamID, float64(result.TotalScore))

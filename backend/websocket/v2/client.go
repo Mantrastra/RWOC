@@ -61,11 +61,10 @@ func (c *Client) GetContext() *ClientContext {
 // Send sends a message to the client
 func (c *Client) Send(msg []byte) bool {
 	c.mu.RLock()
+	defer c.mu.RUnlock()
 	if c.closed {
-		c.mu.RUnlock()
 		return false
 	}
-	c.mu.RUnlock()
 
 	select {
 	case c.send <- msg:

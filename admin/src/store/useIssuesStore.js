@@ -433,7 +433,7 @@ export const useIssuesStore = create((set, get) => ({
     handleSubmitPR: async (eventSlug) => {
         set({ isSubmitting: true });
         try {
-            await issuesApi.submitPR(eventSlug, get().selectedIssue._id, get().submitPRData);
+            await issuesApi.adminSubmitPR(eventSlug, get().selectedIssue._id, get().submitPRData);
             get().closeModal("submitPR");
             set({ submitPRData: initialSubmitPRState });
             await get().fetchIssues(eventSlug, false);
@@ -450,7 +450,7 @@ export const useIssuesStore = create((set, get) => ({
         set({ isSubmitting: true });
         try {
             const { teamId, ...reviewData } = get().prReviewData;
-            await issuesApi.reviewPR(eventSlug, get().selectedIssue._id, teamId, reviewData);
+            await issuesApi.reviewPR(eventSlug, get().selectedIssue._id, { teamId, ...reviewData });
             get().closeModal("prReview");
             set({ prReviewData: initialPRReviewState });
             await get().fetchIssues(eventSlug, false);
@@ -507,7 +507,7 @@ export const useIssuesStore = create((set, get) => ({
         try {
             const promises = assignments.map(([prNumber, teamId]) => {
                 const pr = get().fetchedPRs.find((p) => p.number === parseInt(prNumber));
-                return issuesApi.submitPR(eventSlug, get().selectedIssue._id, {
+                return issuesApi.adminSubmitPR(eventSlug, get().selectedIssue._id, {
                     teamId,
                     prUrl: pr.html_url,
                     branchName: pr.head?.ref || "",

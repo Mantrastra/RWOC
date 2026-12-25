@@ -68,12 +68,12 @@ const FetchPRsModal = () => {
                                         <div>
                                             <p className="font-medium text-foreground text-sm line-clamp-1">{pr.title}</p>
                                             <p className="text-[10px] text-muted-foreground">
-                                                By <span className="text-foreground font-medium">{pr.user}</span> • PR #{pr.number}
+                                                By <span className="text-foreground font-medium">{pr.user?.login || "Unknown"}</span> • PR #{pr.number}
                                             </p>
                                         </div>
                                     </div>
                                     <a
-                                        href={pr.url}
+                                        href={pr.html_url || pr.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="h-9 w-9 flex items-center justify-center bg-secondary/50 rounded-lg group-hover:bg-[rgba(var(--accent-rgb),0.1)] group-hover:text-[rgb(var(--accent-rgb))] transition-colors border border-border"

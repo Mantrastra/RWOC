@@ -71,9 +71,8 @@ func AdminAuth(next http.Handler) http.Handler {
 func RequireSuperAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claims, ok := r.Context().Value("adminClaims").(*models.AdminClaims)
-		if !ok {
-			// Legacy auth doesn't have claims - treat as super_admin for backward compatibility
-			next.ServeHTTP(w, r)
+		if !ok || claims == nil {
+			respondUnauthorized(w, "Admin authentication required")
 			return
 		}
 
@@ -93,7 +92,11 @@ func TeamAuth(next http.Handler) http.Handler {
 		if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
 			tokenString := strings.TrimPrefix(authHeader, "Bearer ")
 			claims, err := models.ValidateTeamToken(tokenString)
-			if err == nil {
+			if err == nil && !claims.TeamID.IsZero() {
+				if eventID, ok := GetEventIDFromContext(r.Context()); ok && claims.EventID != eventID {
+					respondForbidden(w, "Token is not valid for this event")
+					return
+				}
 				// Valid JWT - store claims in context using plain string key
 				ctx := context.WithValue(r.Context(), "teamClaims", claims)
 				next.ServeHTTP(w, r.WithContext(ctx))

@@ -343,7 +343,7 @@ const Quiz2Admin = () => {
     if (!confirm("Are you sure you want to restart this quiz?")) return;
     try {
       await restartQuiz();
-      showError("Quiz restarted successfully!");
+      success("Quiz restarted successfully!");
     } catch (err) {
       showError(err.message);
     }
@@ -1127,7 +1127,7 @@ const Quiz2Admin = () => {
                           variant="ghost"
                           size="sm"
                           onClick={() =>
-                            handleViewTeamAnswers(entry.teamId?._id)
+                            handleViewTeamAnswersREST(selectedQuiz._id, entry.teamId?._id)
                           }
                           title="View team's answers"
                           className="h-6 w-6 sm:h-8 sm:w-8"

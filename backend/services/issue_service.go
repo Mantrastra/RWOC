@@ -72,19 +72,5 @@ func (s *issueService) ForceAssignment(ctx context.Context, issueID, teamID prim
 }
 
 func (s *issueService) WithdrawAssignment(ctx context.Context, issueID, teamID primitive.ObjectID) error {
-	// Only allow withdrawal of active assignments (not rejected/approved)
-	// Use a more specific filter to prevent exploitation
-	update := bson.M{
-		"$pull": bson.M{
-			"assignedTeams": bson.M{
-				"teamId": teamID,
-				"status": bson.M{"$in": []models.AssignmentStatus{
-					models.AssignmentPending,
-					models.AssignmentWorking,
-					models.AssignmentSubmitted,
-				}},
-			},
-		},
-	}
-	return s.repo.Update(ctx, issueID, update)
+	return models.WithdrawFromIssue(ctx, issueID, teamID)
 }

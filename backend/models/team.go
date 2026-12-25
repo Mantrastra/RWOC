@@ -67,13 +67,16 @@ func CheckPassword(password, hash string) bool {
 func GenerateTeamID(ctx context.Context, eventID primitive.ObjectID, prefix string) (string, error) {
 	coll := config.GetCollection("teams")
 	maxNum := big.NewInt(9000)
+	if prefix == "" {
+		prefix = "RWOC"
+	}
 
 	for i := 0; i < 50; i++ {
 		n, err := cryptoRand.Int(cryptoRand.Reader, maxNum)
 		if err != nil {
 			return "", err
 		}
-		candidate := fmt.Sprintf("Mantrastra%04d", 1000+n.Int64())
+		candidate := fmt.Sprintf("%s%04d", prefix, 1000+n.Int64())
 		count, err := coll.CountDocuments(ctx, bson.M{
 			"eventId": eventID,
 			"teamId":  candidate,

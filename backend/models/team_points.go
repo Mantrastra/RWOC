@@ -347,6 +347,10 @@ func QualifyTeamsForRound3(ctx context.Context, eventID primitive.ObjectID, limi
 		teamIDs = append(teamIDs, tp.TeamID)
 	}
 
+	if len(teamIDs) == 0 {
+		return 0, nil
+	}
+
 	// Mark as qualified
 	result, err := coll.UpdateMany(ctx,
 		bson.M{"eventId": eventID, "teamId": bson.M{"$in": teamIDs}},

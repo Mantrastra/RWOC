@@ -114,12 +114,14 @@ func (h *TeamHandler) CreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// === VALIDATION 3: Duplicate Member Check ===
-	// Collect all emails (lowercase for case-insensitive comparison)
+	// Normalize emails to lowercase for consistent duplicate checks
+	team.TeamLeader.Email = strings.ToLower(strings.TrimSpace(team.TeamLeader.Email))
 	emails := make([]string, 0, 1+len(team.Members))
-	emails = append(emails, strings.ToLower(team.TeamLeader.Email))
-	for _, m := range team.Members {
-		if m.Email != "" {
-			emails = append(emails, strings.ToLower(m.Email))
+	emails = append(emails, team.TeamLeader.Email)
+	for i := range team.Members {
+		team.Members[i].Email = strings.ToLower(strings.TrimSpace(team.Members[i].Email))
+		if team.Members[i].Email != "" {
+			emails = append(emails, team.Members[i].Email)
 		}
 	}
 	// Single optimized query to check for existing emails in this event
@@ -154,6 +156,7 @@ func (h *TeamHandler) CreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	team.TeamID = teamID
 	team.ID = primitive.NewObjectID()
+	team.IsActive = true
 	team.CreatedAt = time.Now()
 	team.UpdatedAt = time.Now()
 
@@ -236,7 +239,14 @@ func UpdateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var update bson.M
-	json.NewDecoder(r.Body).Decode(&update)
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil || update == nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	delete(update, "_id")
+	delete(update, "id")
+	delete(update, "eventId")
+	delete(update, "password")
 	update["updatedAt"] = time.Now()
 
 	coll := config.GetCollection("teams")
@@ -311,6 +321,11 @@ func (h *TeamHandler) LoginTeam(w http.ResponseWriter, r *http.Request) {
 
 	if !models.CheckPassword(body.Password, team.Password) {
 		respondError(w, http.StatusUnauthorized, "Invalid credentials")
+		return
+	}
+
+	if !team.IsActive {
+		respondError(w, http.StatusForbidden, "Team account is disabled")
 		return
 	}
 

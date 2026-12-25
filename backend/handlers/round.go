@@ -338,10 +338,12 @@ func (h *RoundHandler) PromoteTeam(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		// Also create eligible status for next round (Round N+1)
-		// If this fails, the promotion above will be rolled back
-		if err := models.CreateTeamRoundStatus(sessCtx, eventID, teamID, roundNum+1, models.RoundStatusEligible); err != nil {
-			return nil, err
+		// Also create eligible status for next round (Round N+1) if not already present
+		existingStatus, _ := models.GetTeamRoundStatus(sessCtx, eventID, teamID, roundNum+1)
+		if existingStatus == nil {
+			if err := models.CreateTeamRoundStatus(sessCtx, eventID, teamID, roundNum+1, models.RoundStatusEligible); err != nil {
+				return nil, err
+			}
 		}
 
 		return nil, nil

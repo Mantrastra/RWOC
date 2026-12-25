@@ -94,11 +94,17 @@ func (h *TeamHandler) GetTeamDashboard(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			for i, entry := range lb {
 				entryRank := i + 1
+				teamName := ""
+				collegeName := ""
+				if entry.Team != nil {
+					teamName = entry.Team.TeamName
+					collegeName = entry.Team.CollegeName
+				}
 				leaderboard = append(leaderboard, map[string]interface{}{
 					"rank":        entryRank,
 					"teamId":      entry.TeamID,
-					"teamName":    entry.Team.TeamName,
-					"collegeName": entry.Team.CollegeName,
+					"teamName":    teamName,
+					"collegeName": collegeName,
 					"totalPoints": entry.TotalScore,
 				})
 				if entry.TeamID == teamID {

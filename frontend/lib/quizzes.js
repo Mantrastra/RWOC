@@ -16,9 +16,16 @@ export const quizzesApi = {
 
   // Submit quiz answers
   submit: (eventSlug, quizId, answers) => {
-    // Get teamId from localStorage
-    const team = JSON.parse(localStorage.getItem('team') || '{}');
-    const teamId = team._id || team.id || '';
+    // Get teamId from localStorage safely
+    let teamId = '';
+    if (typeof window !== 'undefined') {
+      try {
+        const team = JSON.parse(localStorage.getItem('team') || '{}');
+        teamId = team._id || team.id || '';
+      } catch {
+        teamId = '';
+      }
+    }
 
     return api.post(`/${eventSlug}/quiz/${quizId}/submit`, {
       answers,

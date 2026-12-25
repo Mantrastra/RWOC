@@ -55,12 +55,12 @@ export const EventProvider = ({ children }) => {
       setEvents(eventList);
 
       // If no event is selected and we have events, select the first one
-      if (!selectedEvent && eventList.length > 0) {
+      if (eventList.length > 0) {
         const savedSlug = localStorage.getItem('currentEventSlug');
         const eventToSelect = savedSlug
           ? eventList.find((e) => e.slug === savedSlug) || eventList[0]
           : eventList[0];
-        setSelectedEvent(eventToSelect);
+        setSelectedEvent((prev) => prev || eventToSelect);
       }
     } catch (err) {
       console.error('Failed to fetch events:', err);
@@ -68,12 +68,12 @@ export const EventProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [selectedEvent]);
+  }, []);
 
   // Fetch events on mount
   useEffect(() => {
     fetchEvents();
-  }, []);
+  }, [fetchEvents]);
 
   // Select an event
   const selectEvent = useCallback((eventOrSlug) => {

@@ -154,6 +154,10 @@ export default function RegisterPage({ params }) {
     const newMemberFiles = [...memberPhotoFiles];
     newMemberFiles.splice(index, 1);
     setMemberPhotoFiles(newMemberFiles);
+    const newPreviews = [...memberPhotoPreviews];
+    newPreviews.splice(index, 1);
+    setMemberPhotoPreviews(newPreviews);
+    setEmailErrors(prev => ({ ...prev, members: {} }));
   };
 
   const handleMemberChange = (index, e) => {

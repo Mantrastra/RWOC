@@ -1,4 +1,4 @@
-import api from "./axios";
+import api from "../api/index";
 
 export const uploadImage = async (file) => {
   const formData = new FormData();

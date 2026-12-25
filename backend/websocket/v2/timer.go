@@ -100,6 +100,10 @@ func (tm *TimerManager) HandleTimeout(quizID string, questionIndex int, autoAdva
 		return
 	}
 
+	if quiz.Status != models.QuizStatusLive {
+		return
+	}
+
 	// Broadcast timeout to all clients
 	tm.hub.PublishEvent(ctx, quizID, "question:timeout", "all", map[string]interface{}{
 		"questionIndex": questionIndex,

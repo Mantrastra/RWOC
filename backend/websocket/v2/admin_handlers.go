@@ -18,7 +18,7 @@ func RegisterAdminHandlers(hub *Hub, timerManager *TimerManager) {
 	hub.RegisterHandler("admin:startQuiz", handleAdminStartQuiz(hub, timerManager))
 	hub.RegisterHandler("admin:nextQuestion", handleAdminNextQuestion(hub, timerManager))
 	hub.RegisterHandler("admin:pauseQuiz", handleAdminPauseQuiz(hub, timerManager))
-	hub.RegisterHandler("admin:resumeQuiz", handleAdminResumeQuiz(hub))
+	hub.RegisterHandler("admin:resumeQuiz", handleAdminResumeQuiz(hub, timerManager))
 	hub.RegisterHandler("admin:endQuiz", handleAdminEndQuiz(hub, timerManager))
 	hub.RegisterHandler("admin:forceSubmit", handleAdminForceSubmit(hub, timerManager))
 	hub.RegisterHandler("admin:showLeaderboard", handleAdminShowLeaderboard(hub))
@@ -34,8 +34,12 @@ func handleAdminJoin(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid request"}
 		}
 
-		if req.QuizID == "" {
-			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId"}
+		if req.QuizID == "" || req.Token == "" {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId or token"}
+		}
+
+		if _, err := models.ValidateAdminToken(req.Token); err != nil {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: invalid admin token"}
 		}
 
 		ctx := context.Background()
@@ -214,7 +218,7 @@ func handleAdminPauseQuiz(hub *Hub, timerManager *TimerManager) EventHandler {
 }
 
 // handleAdminResumeQuiz handles resuming the quiz
-func handleAdminResumeQuiz(hub *Hub) EventHandler {
+func handleAdminResumeQuiz(hub *Hub, timerManager *TimerManager) EventHandler {
 	return func(client *Client, msg *WSMessage) *WSResponse {
 		ctx := client.GetContext()
 		if ctx == nil || !ctx.IsAdmin {
@@ -225,7 +229,19 @@ func handleAdminResumeQuiz(hub *Hub) EventHandler {
 		quizOID, _ := primitive.ObjectIDFromHex(ctx.QuizID)
 
 		quizColl := config.GetCollection(models.GetQuizCollectionName())
+		var quiz models.Quiz
+		if err := quizColl.FindOne(bgCtx, bson.M{"_id": quizOID}).Decode(&quiz); err != nil {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Quiz not found"}
+		}
+
 		quizColl.UpdateOne(bgCtx, bson.M{"_id": quizOID}, bson.M{"$set": bson.M{"status": models.QuizStatusLive}})
+
+		if quiz.CurrentQuestionIndex >= 0 && quiz.CurrentQuestionIndex < len(quiz.Questions) {
+			q := quiz.Questions[quiz.CurrentQuestionIndex]
+			if q.TimeLimit > 0 {
+				timerManager.StartTimer(ctx.QuizID, quiz.CurrentQuestionIndex, q.TimeLimit, quiz.AutoAdvance)
+			}
+		}
 
 		hub.PublishEvent(bgCtx, ctx.QuizID, "quiz:resumed", "all", map[string]interface{}{
 			"message": "Quiz has resumed",
@@ -370,6 +386,7 @@ func handleAdminRestartQuiz(hub *Hub, timerManager *TimerManager) EventHandler {
 
 		hub.PublishEvent(bgCtx, ctx.QuizID, "quiz:restarted", "all", map[string]interface{}{
 			"message": "Quiz has been restarted!",
+			"quiz":    quiz,
 		})
 
 		slog.Info("[WS] Quiz restarted", "quizId", ctx.QuizID)

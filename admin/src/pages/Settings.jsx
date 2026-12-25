@@ -97,9 +97,12 @@ const Settings = () => {
     setIsSubmitting(true);
 
     try {
-      await adminApi.updateMe(profileData);
-      updateProfile(profileData);
-      success("Profile updated successfully");
+      const res = await updateProfile(profileData);
+      if (res?.success === false) {
+        showError(res.error || "Failed to update profile");
+      } else {
+        success("Profile updated successfully");
+      }
     } catch (err) {
       showError(err.response?.data?.error || "Failed to update profile");
     } finally {

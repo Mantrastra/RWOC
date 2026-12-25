@@ -84,6 +84,15 @@ func (h *SubmissionHandler) GetSubmissionByID(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if r.Context().Value("adminClaims") == nil {
+		eventID, ok := middleware.GetEventIDFromContext(r.Context())
+		teamID, hasTeam := middleware.GetTeamIDFromContext(r.Context())
+		if !ok || !hasTeam || sub.EventID != eventID || sub.TeamID != teamID {
+			respondError(w, http.StatusForbidden, "Not authorized to view this submission")
+			return
+		}
+	}
+
 	respondSuccess(w, http.StatusOK, sub, "")
 }
 
@@ -125,6 +134,18 @@ func (h *SubmissionHandler) UpdateSubmissionHandler(w http.ResponseWriter, r *ht
 		return
 	}
 
+	sub, err := models.GetSubmission(r.Context(), id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, "Submission not found")
+		return
+	}
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	teamID, hasTeam := middleware.GetTeamIDFromContext(r.Context())
+	if !ok || !hasTeam || sub.EventID != eventID || sub.TeamID != teamID {
+		respondError(w, http.StatusForbidden, "Not authorized to update this submission")
+		return
+	}
+
 	var update map[string]interface{}
 	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid request body")
@@ -162,6 +183,18 @@ func (h *SubmissionHandler) SubmitForReviewHandler(w http.ResponseWriter, r *htt
 	id, err := primitive.ObjectIDFromHex(idStr)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid submission ID")
+		return
+	}
+
+	sub, err := models.GetSubmission(r.Context(), id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, "Submission not found")
+		return
+	}
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	teamID, hasTeam := middleware.GetTeamIDFromContext(r.Context())
+	if !ok || !hasTeam || sub.EventID != eventID || sub.TeamID != teamID {
+		respondError(w, http.StatusForbidden, "Not authorized to submit this submission")
 		return
 	}
 

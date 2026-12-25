@@ -101,7 +101,7 @@ func main() {
 		r.Route("/api/admin", func(r chi.Router) {
 			r.Post("/login", handlers.LoginAdmin)
 			r.Group(func(r chi.Router) {
-				r.Use(middleware.OptionalAdminAuth)
+				r.Use(middleware.AdminAuth)
 				r.Get("/me", handlers.GetCurrentAdmin)
 				r.Put("/me", handlers.UpdateCurrentAdmin)
 				r.Get("/audit", handlers.GetAuditLogs)
@@ -138,7 +138,7 @@ func main() {
 			})
 		})
 
-		r.Post("/api/upload", handlers.UploadImage)
+		r.With(middleware.AdminAuth).Post("/api/upload", handlers.UploadImage)
 
 		// Swagger UI
 		r.Get("/docs/swagger", http.RedirectHandler("/docs/swagger/", http.StatusMovedPermanently).ServeHTTP)
@@ -228,7 +228,7 @@ func main() {
 			})
 
 			// Round 2 Leaderboard & Points
-			r.Get("/leaderboard", issueHandler.GetRound2Leaderboard)
+			r.With(middleware.OptionalAdminAuth).Get("/leaderboard", issueHandler.GetRound2Leaderboard)
 			r.With(middleware.AdminAuth).Put("/leaderboard/publish", issueHandler.ToggleLeaderboardPublish)
 			r.With(middleware.AdminAuth).Post("/adjust-points", issueHandler.AdjustTeamPoints)
 
@@ -243,7 +243,10 @@ func main() {
 				r.Post("/login", teamHandler.LoginTeam)
 				r.Post("/register", teamHandler.CreateTeam)
 				r.With(middleware.AdminAuth).Get("/", teamHandler.GetTeams)
+				r.With(middleware.AdminAuth).Get("/export", handlers.ExportTeams)
+				r.With(middleware.AdminAuth).Post("/import", handlers.BulkImportTeams)
 				r.With(middleware.AdminAuth).Put("/{id}", handlers.UpdateTeam)
+				r.With(middleware.AdminAuth).Put("/{id}/status", handlers.ToggleTeamStatus)
 				r.With(middleware.AdminAuth).Delete("/{id}", handlers.DeleteTeam)
 				r.With(middleware.AdminAuth).Post("/{id}/reset-password", handlers.ResetTeamPassword)
 			})
@@ -262,7 +265,7 @@ func main() {
 			// Quizzes
 			r.Route("/quiz", func(r chi.Router) {
 				r.With(middleware.OptionalAdminAuth).Get("/", quizHandler.GetQuizList)
-				r.Get("/{id}", quizHandler.GetQuiz)
+				r.With(middleware.OptionalAdminAuth).Get("/{id}", quizHandler.GetQuiz)
 				r.Get("/join/{code}", quizHandler.GetQuizByCode)
 				r.Get("/{id}/leaderboard", quizHandler.GetPublicQuizLeaderboard)
 
@@ -273,8 +276,11 @@ func main() {
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.AdminAuth)
 					r.Post("/", quizHandler.CreateQuiz)
+					r.Post("/import", handlers.ImportQuiz)
 					r.Put("/{id}", quizHandler.UpdateQuiz)
 					r.Delete("/{id}", quizHandler.DeleteQuiz)
+					r.Post("/{id}/duplicate", handlers.DuplicateQuiz)
+					r.Get("/{id}/export", handlers.ExportQuiz)
 					r.Get("/{id}/results", quizHandler.GetQuizResults)
 					r.Delete("/{id}/results", handlers.ClearQuizResults)
 					r.Get("/{id}/team/{teamId}/answers", quizHandler.GetTeamAnswers)
@@ -287,14 +293,16 @@ func main() {
 
 			// Submissions (Round 3)
 			r.Route("/submissions", func(r chi.Router) {
-				r.Get("/rankings", submissionHandler.GetFinalRankings)
+				r.With(middleware.OptionalAdminAuth).Get("/rankings", submissionHandler.GetFinalRankings)
+
+				// Admin or qualified team
+				r.With(middleware.FlexibleAuth, middleware.RequireAdminOrQualifiedTeam(3)).Get("/{id}", submissionHandler.GetSubmissionByID)
 
 				// Participant actions
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.TeamAuth)
 					r.Use(middleware.RequireRoundQualification(3))
 					r.Post("/", submissionHandler.CreateSubmission)
-					r.Get("/{id}", submissionHandler.GetSubmissionByID)
 					r.Get("/team", submissionHandler.GetTeamSubmission)
 					r.Put("/{id}", submissionHandler.UpdateSubmissionHandler)
 					r.Post("/{id}/submit", submissionHandler.SubmitForReviewHandler)

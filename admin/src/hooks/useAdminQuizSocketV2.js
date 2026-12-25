@@ -184,7 +184,7 @@ export function useAdminQuizSocketV2({ quizId, onError }) {
                 }
 
                 case "error": {
-                    onErrorRef.current?.(msg.data?.message || "WebSocket error received");
+                    onErrorRef.current?.(msg.error || msg.data?.message || "WebSocket error received");
                     break;
                 }
             }
@@ -221,7 +221,8 @@ export function useAdminQuizSocketV2({ quizId, onError }) {
                 reconnectAttempts = 0;
 
                 // Register as admin for this quiz
-                sendMessage("admin:join", { quizId }, (response) => {
+                const token = localStorage.getItem("token") || "";
+                sendMessage("admin:join", { quizId, token }, (response) => {
                     if (!response.success) {
                         onErrorRef.current?.(response.error || "Failed to join as admin");
                         return;
@@ -260,6 +261,10 @@ export function useAdminQuizSocketV2({ quizId, onError }) {
         return () => {
             mounted = false;
             clearTimeout(reconnectTimeout);
+            if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+            }
             if (wsRef.current) {
                 wsRef.current.close();
                 wsRef.current = null;

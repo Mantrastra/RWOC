@@ -7,6 +7,7 @@ import { useEvent } from "../context/EventContext";
 import { useToast } from "../context/ToastContext";
 import Modal from "../components/common/Modal";
 import ConfirmDialog from "../components/common/ConfirmDialog";
+import EmptyState from "../components/common/EmptyState";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { eventsApi } from "../api/events";

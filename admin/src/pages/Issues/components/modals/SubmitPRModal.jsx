@@ -66,8 +66,8 @@ const SubmitPRModal = () => {
                             <input
                                 type="url"
                                 required
-                                value={submitPRData.pr_url}
-                                onChange={(e) => updateSubmitPRData({ pr_url: e.target.value })}
+                                value={submitPRData.prUrl}
+                                onChange={(e) => updateSubmitPRData({ prUrl: e.target.value })}
                                 placeholder="https://github.com/vknow360/Rwoc_Backend/pull/1"
                                 className="w-full pl-10 pr-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
                             />
@@ -80,7 +80,7 @@ const SubmitPRModal = () => {
                     <Button type="button" variant="ghost" onClick={() => closeModal("submitPR")}>
                         Cancel
                     </Button>
-                    <Button type="submit" disabled={isSubmitting || !submitPRData.teamId || !submitPRData.pr_url}>
+                    <Button type="submit" disabled={isSubmitting || !submitPRData.teamId || !submitPRData.prUrl}>
                         {isSubmitting ? <LoadingSpinner size="sm" /> : <Upload className="h-4 w-4 mr-2" />}
                         {isSubmitting ? "Submitting..." : "Submit PR"}
                     </Button>

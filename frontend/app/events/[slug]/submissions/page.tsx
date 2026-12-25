@@ -158,7 +158,7 @@ export default function SubmissionsPage({ params }) {
         <p className="text-neutral-400 mb-6">
           Please login to access submissions
         </p>
-        <Link href={`/login?event=${slug}`}>
+        <Link href={`/events/${slug}/login`}>
           <Button>Login to Continue</Button>
         </Link>
       </div>

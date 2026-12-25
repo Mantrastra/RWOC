@@ -279,9 +279,32 @@ func (h *QuizHandler) GetQuiz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// For static quizzes, return questions without correct answers in JSON
-	// (Note: In a real app, you'd prune correctOptionIndex here if needed)
-	respondSuccess(w, http.StatusOK, quiz, "")
+	// For static quizzes, strip correctOptionIndex before returning to participants
+	sanitizedQuestions := make([]map[string]interface{}, len(quiz.Questions))
+	for i, q := range quiz.Questions {
+		sanitizedQuestions[i] = map[string]interface{}{
+			"_id":           q.ID,
+			"questionText":  q.QuestionText,
+			"questionImage": q.QuestionImage,
+			"options":       q.Options,
+			"points":        q.Points,
+			"timeLimit":     q.TimeLimit,
+		}
+	}
+	respondSuccess(w, http.StatusOK, map[string]interface{}{
+		"_id":         quiz.ID,
+		"eventId":     quiz.EventID,
+		"title":       quiz.Title,
+		"description": quiz.Description,
+		"mode":        quiz.Mode,
+		"status":      quiz.Status,
+		"roundNumber": quiz.RoundNumber,
+		"duration":    quiz.Duration,
+		"totalMarks":  quiz.TotalMarks,
+		"questions":   sanitizedQuestions,
+		"scheduledAt": quiz.ScheduledAt,
+		"endedAt":     quiz.EndedAt,
+	}, "")
 }
 
 // GetQuizByCode finds a quiz by session code (for live quiz joining)
@@ -349,7 +372,10 @@ func (h *QuizHandler) UpdateQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var update bson.M
-	json.NewDecoder(r.Body).Decode(&update)
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil || update == nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
 	update["updatedAt"] = time.Now()
 
 	// Don't allow changing mode or synced scheduling fields
@@ -503,7 +529,7 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 			pointsEarned = -q.NegativePoints
 		}
 
-		totalScore += pointsEarned * 10
+		totalScore += pointsEarned
 
 		answerDetails = append(answerDetails, models.Answer{
 			QuestionIndex:  i,
@@ -621,10 +647,16 @@ func (h *QuizHandler) GetPublicQuizLeaderboard(w http.ResponseWriter, r *http.Re
 	// Transform to remove any potentially sensitive fields that GetLeaderboard might include in the future
 	publicResults := []map[string]interface{}{}
 	for i, r := range results {
+		teamName := ""
+		collegeName := ""
+		if r.Team != nil {
+			teamName = r.Team.TeamName
+			collegeName = r.Team.CollegeName
+		}
 		entry := map[string]interface{}{
 			"rank":        i + 1,
-			"teamName":    r.Team.TeamName,
-			"collegeName": r.Team.CollegeName,
+			"teamName":    teamName,
+			"collegeName": collegeName,
 			"totalScore":  r.TotalScore,
 		}
 		publicResults = append(publicResults, entry)
@@ -637,8 +669,16 @@ func (h *QuizHandler) GetPublicQuizLeaderboard(w http.ResponseWriter, r *http.Re
 
 // UpdateQuizResultScore allows an admin to manually adjust a team's score
 func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Request) {
-	quizID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
-	teamID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	quizID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
+	teamID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
 
 	var req struct {
 		TotalScore     int `json:"totalScore"`
@@ -659,7 +699,11 @@ func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Reque
 
 // ToggleQuizResultsPublish toggles the results visibility for a quiz
 func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Request) {
-	id, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	id, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
 
 	var req struct {
 		Published bool `json:"published"`
@@ -670,8 +714,8 @@ func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Re
 	}
 
 	coll := config.GetCollection(models.GetQuizCollectionName())
-	_, err := coll.UpdateOne(r.Context(), bson.M{"_id": id}, bson.M{"$set": bson.M{"resultsPublished": req.Published, "updatedAt": time.Now()}})
-	if err != nil {
+	_, updateErr := coll.UpdateOne(r.Context(), bson.M{"_id": id}, bson.M{"$set": bson.M{"resultsPublished": req.Published, "updatedAt": time.Now()}})
+	if updateErr != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to toggle publishing")
 		return
 	}
@@ -681,8 +725,16 @@ func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Re
 
 // GetTeamAnswers returns detailed answers for a specific team
 func (h *QuizHandler) GetTeamAnswers(w http.ResponseWriter, r *http.Request) {
-	quizID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
-	teamID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	quizID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
+	teamID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
 
 	// Get eventId from context
 	eventID, ok := middleware.GetEventIDFromContext(r.Context())

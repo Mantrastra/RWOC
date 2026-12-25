@@ -54,10 +54,6 @@ export const quizzesApi = {
       correctAnswers,
     }),
 
-  // Promote teams
-  promoteTeams: (eventSlug, quizId, limit) =>
-    api.post(`/${eventSlug}/quiz/${quizId}/qualify`, { quizId, limit }),
-
   // Delete team result
   deleteResult: (eventSlug, quizId, teamId) =>
     api.delete(`/${eventSlug}/quiz/${quizId}/team/${teamId}`),

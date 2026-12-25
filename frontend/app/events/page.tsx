@@ -119,11 +119,11 @@ export default function EventsPage() {
             <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
               Filter:
             </span>
-            <Button variant="outline" onClick={() => fetchEvents(filter)}>Retry</Button>
+            {error && <Button variant="outline" onClick={() => fetchEvents(filter)}>Retry</Button>}
             {statusFilters.map(f => (
               <button
                 key={f.value}
-                onClick={() => { setFilter(f.value); fetchEvents(f.value); }}
+                onClick={() => setFilter(f.value)}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${filter === f.value
                   ? 'bg-cyan-600 text-white'
                   : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-600 dark:hover:border-cyan-400'

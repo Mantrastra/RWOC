@@ -91,15 +91,18 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		}}},
 	}
 
-	statsCursor, _ := resultsColl.Aggregate(ctx, pipeline)
+	statsCursor, err := resultsColl.Aggregate(ctx, pipeline)
 	var stats struct {
 		AvgScore float64 `bson:"avgScore"`
 		MinScore int     `bson:"minScore"`
 		MaxScore int     `bson:"maxScore"`
 		Count    int     `bson:"count"`
 	}
-	if statsCursor.Next(ctx) {
-		statsCursor.Decode(&stats)
+	if err == nil && statsCursor != nil {
+		defer statsCursor.Close(ctx)
+		if statsCursor.Next(ctx) {
+			statsCursor.Decode(&stats)
+		}
 	}
 
 	// Question Analysis (Hardest/Easiest)
@@ -116,18 +119,25 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
 	}
 
-	qCursor, _ := resultsColl.Aggregate(ctx, questionPipeline)
+	qCursor, err := resultsColl.Aggregate(ctx, questionPipeline)
 	var questionStats []bson.M
-	qCursor.All(ctx, &questionStats)
+	if err == nil && qCursor != nil {
+		defer qCursor.Close(ctx)
+		qCursor.All(ctx, &questionStats)
+	}
 
 	// Map aggregated data back to question text
 	var questionsAnalysis []map[string]interface{}
 	for _, qs := range questionStats {
-		idx := int(qs["_id"].(int32))
+		rawIdx, ok := qs["_id"].(int32)
+		if !ok {
+			continue
+		}
+		idx := int(rawIdx)
 		if idx >= 0 && idx < len(quiz.Questions) {
 			q := quiz.Questions[idx]
-			correct := qs["correctCount"].(int32)
-			total := qs["totalAttempts"].(int32)
+			correct, _ := qs["correctCount"].(int32)
+			total, _ := qs["totalAttempts"].(int32)
 			percentage := 0.0
 			if total > 0 {
 				percentage = float64(correct) / float64(total) * 100

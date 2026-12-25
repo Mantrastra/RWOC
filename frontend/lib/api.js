@@ -24,7 +24,7 @@ api.interceptors.request.use(
       config.url?.includes('/teams/login') ||
       config.url?.includes('/teams/register');
 
-    if (!isAuthEndpoint) {
+    if (!isAuthEndpoint && typeof window !== 'undefined') {
       const token = localStorage.getItem('teamToken');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -46,7 +46,7 @@ api.interceptors.response.use(
         // Clear token on auth failure
         localStorage.removeItem('teamToken');
         localStorage.removeItem('team');
-        localStorage.removeItem('currentEvent');
+        localStorage.removeItem('currentEventSlug');
       }
     }
     return Promise.reject(error);
