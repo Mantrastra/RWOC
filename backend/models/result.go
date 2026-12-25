@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/vknow360/Rwoc_Backend/config"
@@ -110,6 +111,25 @@ func GetLeaderboard(ctx context.Context, quizID primitive.ObjectID, limit int) (
 	return results, nil
 }
 
+// IsDuplicateResultError reports whether a MongoDB write error indicates that
+// a result or answer was already recorded.
+func IsDuplicateResultError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return mongo.IsDuplicateKeyError(err) || errors.Is(err, mongo.ErrNoDocuments)
+}
+
+// BuildLiveAnswerFilter scopes a live answer update so the same questionIndex
+// cannot be pushed or scored more than once for a team in a quiz.
+func BuildLiveAnswerFilter(quizID, teamID primitive.ObjectID, questionIndex int) bson.M {
+	return bson.M{
+		"quizId":                quizID,
+		"teamId":                teamID,
+		"answers.questionIndex": bson.M{"$ne": questionIndex},
+	}
+}
+
 // UpdateLiveScore updates a team's score for a live quiz answer
 func UpdateLiveScore(ctx context.Context, quizID, teamID primitive.ObjectID, answer Answer) (*Result, error) {
 	coll := config.GetCollection(GetResultCollectionName())
@@ -126,7 +146,7 @@ func UpdateLiveScore(ctx context.Context, quizID, teamID primitive.ObjectID, ans
 		incUnanswered = 1
 	}
 
-	filter := bson.M{"quizId": quizID, "teamId": teamID}
+	filter := BuildLiveAnswerFilter(quizID, teamID, answer.QuestionIndex)
 	update := bson.M{
 		"$push": bson.M{"answers": answer},
 		"$inc": bson.M{

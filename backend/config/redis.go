@@ -138,18 +138,18 @@ func (r *Quiz2RedisOps) MarkAnswerSubmitted(ctx context.Context, quizID, teamID 
 	key := r.key(quizID, fmt.Sprintf("a%d", questionIdx))
 	offset := r.teamOffset(teamID)
 
-	wasSet, err := RedisClient.GetBit(ctx, key, offset).Result()
+	// SETBIT atomically sets the bit to 1 and returns its previous value (0 = new, 1 = duplicate).
+	prev, err := RedisClient.SetBit(ctx, key, offset, 1).Result()
 	if err != nil {
-		return true, nil
+		return false, err
 	}
-	if wasSet == 1 {
+	if prev == 1 {
 		return false, nil
 	}
 
-	pipe := RedisClient.Pipeline()
-	pipe.SetBit(ctx, key, offset, 1)
-	pipe.Expire(ctx, key, TTLSubmitted)
-	pipe.Exec(ctx)
+	if err := RedisClient.Expire(ctx, key, TTLSubmitted).Err(); err != nil {
+		log.Printf("[Redis] Failed to set TTL on %s: %v", key, err)
+	}
 	return true, nil
 }
 

@@ -2,11 +2,15 @@
 "use client";
 
 import { quizzesApi } from "@/lib/quizzes";
+import {
+  createSubmissionGuard,
+  isDuplicateSubmissionError,
+} from "@/lib/quizSubmissionGuard";
 import { useQuizSocketV2 } from "@/lib/useQuizSocketV2";
 import { motion } from "framer-motion";
 import { AlertCircle, CheckCircle, Clock, Loader2, Send, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../components/ui/button";
 import {
   Card,
@@ -21,12 +25,24 @@ export default function QuizDetailPage({ params }) {
   const [quiz, setQuiz] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [liveSubmitting, setLiveSubmitting] = useState(false);
+  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [answers, setAnswers] = useState({});
   const [timeLeft, setTimeLeft] = useState(null);
   const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
   const [liveAnswerResult, setLiveAnswerResult] = useState(null);
+
+  const submitGuardRef = useRef(null);
+  if (!submitGuardRef.current) {
+    submitGuardRef.current = createSubmissionGuard();
+  }
+  const liveSubmitGuardRef = useRef(null);
+  if (!liveSubmitGuardRef.current) {
+    liveSubmitGuardRef.current = createSubmissionGuard();
+  }
+  const autoSubmittedRef = useRef(false);
 
   // Get team info for live quiz
   const team = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem("team") || "{}") : {};
@@ -49,6 +65,10 @@ export default function QuizDetailPage({ params }) {
   });
 
   useEffect(() => {
+    submitGuardRef.current?.reset();
+    autoSubmittedRef.current = false;
+    setAlreadySubmitted(false);
+
     const token = localStorage.getItem("teamToken");
     if (!token) {
       window.location.href = `/events/${slug}/login`;
@@ -104,19 +124,28 @@ export default function QuizDetailPage({ params }) {
 
     return () => clearInterval(timer);
   }, [timeLeft]);
-  // Auto-submit when time runs out (static quizzes)
+  // Auto-submit once when time runs out (static quizzes)
   useEffect(() => {
     if (quiz?.mode === "live") return;
-    if (timeLeft === 0 && !submitting && !success) {
+    if (
+      timeLeft === 0 &&
+      !autoSubmittedRef.current &&
+      !submitGuardRef.current?.isLocked() &&
+      !success &&
+      !alreadySubmitted
+    ) {
+      autoSubmittedRef.current = true;
       handleSubmit();
     }
-  }, [timeLeft, submitting, success]);
+  }, [timeLeft, success, alreadySubmitted, quiz?.mode]);
 
-  // Reset selected option when question changes
+  // Reset selected option and submission lock when question changes
   useEffect(() => {
     if (liveQuestion) {
       setSelectedOptionIndex(null);
       setLiveAnswerResult(null);
+      setLiveSubmitting(false);
+      liveSubmitGuardRef.current?.reset();
     }
   }, [liveQuestion?.index]);
 
@@ -128,6 +157,10 @@ export default function QuizDetailPage({ params }) {
   };
 
   const handleSubmit = async () => {
+    if (!quiz?.questions || !submitGuardRef.current?.tryStart()) {
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
 
@@ -158,6 +191,7 @@ export default function QuizDetailPage({ params }) {
       console.log("Formatted answers:", formattedAnswers);
 
       await quizzesApi.submit(slug, id, formattedAnswers);
+      submitGuardRef.current.markCompleted();
       setSuccess("Quiz submitted successfully!");
 
       setTimeout(() => {
@@ -165,7 +199,14 @@ export default function QuizDetailPage({ params }) {
       }, 2000);
     } catch (err) {
       console.error("Submit error:", err);
-      setError(err.response?.data?.error || "Failed to submit quiz");
+      if (isDuplicateSubmissionError(err)) {
+        submitGuardRef.current.markCompleted();
+        setAlreadySubmitted(true);
+        setError(err.response?.data?.error || "You have already attempted this quiz.");
+      } else {
+        submitGuardRef.current.release();
+        setError(err.response?.data?.error || "Failed to submit quiz");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -178,32 +219,29 @@ export default function QuizDetailPage({ params }) {
       setError("Please select an option");
       return;
     }
+    if (!liveSubmitGuardRef.current?.tryStart()) {
+      return;
+    }
+
+    setLiveSubmitting(true);
+    setError(null);
 
     try {
       const result = await submitAnswer(liveQuestion.index, selectedOptionIndex);
+      liveSubmitGuardRef.current.markCompleted();
       setLiveAnswerResult(result);
     } catch (err) {
-      setError(err.message || "Failed to submit answer");
+      if (isDuplicateSubmissionError(err)) {
+        liveSubmitGuardRef.current.markCompleted();
+        setError(err.message || "Answer already submitted");
+      } else {
+        liveSubmitGuardRef.current.release();
+        setError(err.message || "Failed to submit answer");
+      }
+    } finally {
+      setLiveSubmitting(false);
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
@@ -328,12 +366,20 @@ export default function QuizDetailPage({ params }) {
                   <Button
                     onClick={handleLiveSubmit}
                     disabled={
+                      liveSubmitting ||
                       liveQuestion.hasAnswered ||
                       (liveQuestion.remainingTime === 0) ||
                       selectedOptionIndex === null
                     }
                   >
-                    Submit Answer
+                    {liveSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Submitting...
+                      </>
+                    ) : (
+                      "Submit Answer"
+                    )}
                   </Button>
                   {liveQuestion.hasAnswered && (
                     <span className="text-green-400 text-sm">
@@ -508,7 +554,7 @@ export default function QuizDetailPage({ params }) {
               {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
               <Button
                 onClick={handleSubmit}
-                disabled={submitting || success}
+                disabled={submitting || Boolean(success) || alreadySubmitted}
                 className="w-full"
                 size="lg"
               >
@@ -516,6 +562,11 @@ export default function QuizDetailPage({ params }) {
                   <>
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                     Submitting...
+                  </>
+                ) : alreadySubmitted ? (
+                  <>
+                    <CheckCircle className="w-4 h-4 mr-2" />
+                    Already Submitted
                   </>
                 ) : (
                   <>
