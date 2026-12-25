@@ -160,10 +160,20 @@ const Rounds = () => {
   };
 
   const filteredTeams = teams.filter((t) => {
-    const name = t.team?.teamName?.toLowerCase() || "";
-    const id = t.team?.teamId?.toLowerCase() || "";
-    const search = searchTerm.toLowerCase();
-    return name.includes(search) || id.includes(search);
+    const search = searchTerm.trim().toLowerCase();
+    if (!search) return true;
+    const fields = [
+      t.team?.teamName,
+      t.team?.teamId,
+      t.team?._id,
+      t.teamId,
+      t.team?.collegeName,
+      t.team?.teamLeader?.name,
+      t.team?.teamLeader?.email,
+    ];
+    return fields.some((field) =>
+      String(field ?? "").toLowerCase().includes(search),
+    );
   });
 
   if (!selectedEvent) {
