@@ -6,7 +6,7 @@ import { useQuizSocketV2 } from "@/lib/useQuizSocketV2";
 import { motion } from "framer-motion";
 import { AlertCircle, CheckCircle, Clock, Loader2, Send, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../components/ui/button";
 import {
   Card,
@@ -127,7 +127,11 @@ export default function QuizDetailPage({ params }) {
     }));
   };
 
+  const hasSubmittedRef = useRef(false);
+
   const handleSubmit = async () => {
+    if (hasSubmittedRef.current) return;
+    hasSubmittedRef.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -186,24 +190,6 @@ export default function QuizDetailPage({ params }) {
       setError(err.message || "Failed to submit answer");
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
