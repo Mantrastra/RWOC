@@ -171,8 +171,10 @@ func (h *EventHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if currentEvent != nil && config.IsRedisAvailable() {
-		config.RedisClient.Del(r.Context(), "event:slug:"+currentEvent.Slug)
+	if currentEvent != nil {
+		if client := config.GetRedisClient(); client != nil {
+			client.Del(r.Context(), "event:slug:"+currentEvent.Slug)
+		}
 	}
 
 	respondSuccess(w, http.StatusOK, nil, "Event updated")

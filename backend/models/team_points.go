@@ -162,17 +162,17 @@ func AwardPoints(ctx context.Context, eventID, teamID, issueID, adminID primitiv
 	}
 
 	// Update Redis leaderboard for instant updates
-	if config.IsRedisAvailable() {
+	if client := config.GetRedisClient(); client != nil {
 		// Issues round is Round 3
 		key := "rwoc:round3:" + eventID.Hex() + ":leaderboard"
-		config.RedisClient.ZIncrBy(ctx, key, float64(points), teamID.Hex())
+		client.ZIncrBy(ctx, key, float64(points), teamID.Hex())
 
 		// Invalidate cached leaderboard API responses
 		// Uses SCAN to find and delete all leaderboard cache keys for this event
 		pattern := "lb:" + eventID.Hex() + ":*"
-		iter := config.RedisClient.Scan(ctx, 0, pattern, 100).Iterator()
+		iter := client.Scan(ctx, 0, pattern, 100).Iterator()
 		for iter.Next(ctx) {
-			config.RedisClient.Del(ctx, iter.Val())
+			client.Del(ctx, iter.Val())
 		}
 	}
 
