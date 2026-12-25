@@ -127,8 +127,7 @@ func (e *EventListItem) PopulateVirtualFields() {
 
 // CanRegister checks if registration is currently open for EventListItem
 func (e *EventListItem) CanRegister() bool {
-	// Block if draft or explicitly completed
-	if e.Status == EventStatusDraft || e.Status == EventStatusCompleted {
+	if e.Status != EventStatusRegistration {
 		return false
 	}
 
@@ -491,8 +490,7 @@ func SetCurrentRound(ctx context.Context, id primitive.ObjectID, roundNum int) e
 
 // CanRegister checks if registration is currently open
 func (e *Event) CanRegister() bool {
-	// Block if draft or explicitly completed
-	if e.Status == EventStatusDraft || e.Status == EventStatusCompleted {
+	if e.Status != EventStatusRegistration {
 		return false
 	}
 
