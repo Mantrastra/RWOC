@@ -4,12 +4,13 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "server": "cd backend && npm run dev",
-    "client": "cd frontend && npm run dev",
-    "dev": "concurrently \"npm run server\" \"npm run client\"",
-    "start": "concurrently \"npm run server\" \"npm run client\"",
-    "install-all": "npm install && cd backend && npm install && cd ../frontend && npm install"
+  "test": "echo \"No root test suite configured\"",
+  "server": "cd backend && go run .",
+  "client": "cd frontend && npm run dev",
+  "admin": "cd admin && npm run dev",
+  "dev": "concurrently \"npm run server\" \"npm run client\" \"npm run admin\"",
+  "start": "concurrently \"npm run server\" \"npm run client\" \"npm run admin\"",
+  "install-all": "npm install && cd frontend && npm install && cd ../admin && npm install"
   },
   "repository": {
     "type": "git",
