@@ -1310,7 +1310,10 @@ const Quiz2Admin = () => {
 
         {results?.quiz && (
           <p className="text-muted-foreground">
-            {results.quiz.title} - {results.totalParticipants || 0} participants
+            {results.quiz.title} -{" "}
+            {results.attemptedCount ?? results.totalParticipants ?? 0} attempted
+            {" / "}
+            {results.totalParticipants || 0} registered teams
           </p>
         )}
 
@@ -1323,6 +1326,7 @@ const Quiz2Admin = () => {
                     <th className="h-12 px-4 text-left font-medium">Rank</th>
                     <th className="h-12 px-4 text-left font-medium">Team</th>
                     <th className="h-12 px-4 text-left font-medium">College</th>
+                    <th className="h-12 px-4 text-left font-medium">Status</th>
                     <th className="h-12 px-4 text-left font-medium">Score</th>
                     <th className="h-12 px-4 text-left font-medium">Correct</th>
                     <th className="h-12 px-4 text-left font-medium">Wrong</th>
@@ -1330,33 +1334,58 @@ const Quiz2Admin = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {results?.results?.map((r, i) => (
-                    <tr key={r._id} className="border-b hover:bg-muted/50">
-                      <td className="p-4">{i + 1}</td>
-                      <td className="p-4 font-medium">
-                        {r.teamId?.teamName || "Unknown"}
-                      </td>
-                      <td className="p-4">{r.teamId?.collegeName || "-"}</td>
-                      <td className="p-4 font-bold">{r.totalScore || 0}</td>
-                      <td className="p-4 text-green-500">{r.correctAnswers || 0}</td>
-                      <td className="p-4 text-red-500">{r.wrongAnswers || 0}</td>
-                      <td className="p-4">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            handleViewTeamAnswersREST(
-                              currentResultsQuizId,
-                              r.teamId?._id,
-                            )
-                          }
-                          title="View team's answers"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {results?.results?.map((r, i) => {
+                    const hasAttempted = r.hasAttempted !== false;
+                    return (
+                      <tr
+                        key={r._id || r.teamId?._id || i}
+                        className="border-b hover:bg-muted/50"
+                      >
+                        <td className="p-4">
+                          {hasAttempted ? (r.rank ?? i + 1) : "-"}
+                        </td>
+                        <td className="p-4 font-medium">
+                          {r.teamId?.teamName || "Unknown"}
+                        </td>
+                        <td className="p-4">{r.teamId?.collegeName || "-"}</td>
+                        <td className="p-4">
+                          {hasAttempted ? (
+                            <span className="px-2 py-0.5 rounded-full bg-green-500/10 text-green-500 text-xs font-medium">
+                              Attempted
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 text-xs font-medium">
+                              Not Attempted
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-4 font-bold">
+                          {hasAttempted ? (r.totalScore ?? 0) : "-"}
+                        </td>
+                        <td className="p-4 text-green-500">
+                          {hasAttempted ? (r.correctAnswers ?? 0) : "-"}
+                        </td>
+                        <td className="p-4 text-red-500">
+                          {hasAttempted ? (r.wrongAnswers ?? 0) : "-"}
+                        </td>
+                        <td className="p-4">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              handleViewTeamAnswersREST(
+                                currentResultsQuizId,
+                                r.teamId?._id,
+                              )
+                            }
+                            title="View team's answers"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

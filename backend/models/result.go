@@ -2,6 +2,8 @@ package models
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/vknow360/Rwoc_Backend/config"
@@ -193,6 +195,195 @@ func CreateStaticResult(ctx context.Context, quizID, teamID primitive.ObjectID, 
 	return &result, nil
 }
 
+// BuildQuizParticipationResults merges event teams with quiz results so that
+// registered teams without quiz results remain visible in the participation report.
+// Attempted teams are ranked first by score; unattempted teams follow sorted by team name.
+func BuildQuizParticipationResults(teams []Team, results []Result, quizID primitive.ObjectID, totalQuestions int) ([]bson.M, int) {
+	teamMap := make(map[primitive.ObjectID]Team, len(teams))
+	for _, t := range teams {
+		teamMap[t.ID] = t
+	}
+
+	// Copy and sort attempted results: totalScore DESC, score DESC, correctAnswers DESC, submittedAt/createdAt ASC, _id ASC
+	sortedResults := make([]Result, len(results))
+	copy(sortedResults, results)
+	sort.SliceStable(sortedResults, func(i, j int) bool {
+		a, b := sortedResults[i], sortedResults[j]
+		if a.TotalScore != b.TotalScore {
+			return a.TotalScore > b.TotalScore
+		}
+		if a.Score != b.Score {
+			return a.Score > b.Score
+		}
+		if a.CorrectAnswers != b.CorrectAnswers {
+			return a.CorrectAnswers > b.CorrectAnswers
+		}
+		timeA := a.SubmittedAt
+		if timeA.IsZero() {
+			timeA = a.CreatedAt
+		}
+		timeB := b.SubmittedAt
+		if timeB.IsZero() {
+			timeB = b.CreatedAt
+		}
+		if !timeA.Equal(timeB) {
+			if timeA.IsZero() {
+				return false
+			}
+			if timeB.IsZero() {
+				return true
+			}
+			return timeA.Before(timeB)
+		}
+		return a.ID.Hex() < b.ID.Hex()
+	})
+
+	report := make([]bson.M, 0, len(teams))
+	attemptedTeamIDs := make(map[primitive.ObjectID]bool, len(sortedResults))
+
+	for i, r := range sortedResults {
+		attemptedTeamIDs[r.TeamID] = true
+
+		total := r.Total
+		if total == 0 {
+			total = totalQuestions
+		}
+
+		entry := bson.M{
+			"_id":            r.ID,
+			"quizId":         r.QuizID,
+			"totalScore":     r.TotalScore,
+			"score":          r.Score,
+			"total":          total,
+			"correctAnswers": r.CorrectAnswers,
+			"wrongAnswers":   r.WrongAnswers,
+			"unanswered":     r.Unanswered,
+			"isConnected":    r.IsConnected,
+			"hasAttempted":   true,
+			"status":         "attempted",
+			"rank":           i + 1,
+		}
+
+		if !r.SubmittedAt.IsZero() {
+			entry["submittedAt"] = r.SubmittedAt
+		}
+		if !r.CreatedAt.IsZero() {
+			entry["createdAt"] = r.CreatedAt
+		}
+		if !r.UpdatedAt.IsZero() {
+			entry["updatedAt"] = r.UpdatedAt
+		}
+
+		if team, ok := teamMap[r.TeamID]; ok {
+			entry["teamId"] = team
+		} else {
+			entry["teamId"] = bson.M{"_id": r.TeamID}
+		}
+
+		report = append(report, entry)
+	}
+
+	// Collect registered teams without quiz results
+	unattemptedTeams := make([]Team, 0)
+	for _, t := range teams {
+		if !attemptedTeamIDs[t.ID] {
+			unattemptedTeams = append(unattemptedTeams, t)
+		}
+	}
+
+	sort.SliceStable(unattemptedTeams, func(i, j int) bool {
+		nameI := strings.ToLower(unattemptedTeams[i].TeamName)
+		nameJ := strings.ToLower(unattemptedTeams[j].TeamName)
+		if nameI != nameJ {
+			return nameI < nameJ
+		}
+		if unattemptedTeams[i].TeamID != unattemptedTeams[j].TeamID {
+			return unattemptedTeams[i].TeamID < unattemptedTeams[j].TeamID
+		}
+		return unattemptedTeams[i].ID.Hex() < unattemptedTeams[j].ID.Hex()
+	})
+
+	for _, t := range unattemptedTeams {
+		report = append(report, bson.M{
+			"_id":            t.ID,
+			"quizId":         quizID,
+			"teamId":         t,
+			"totalScore":     0,
+			"score":          0,
+			"total":          totalQuestions,
+			"correctAnswers": 0,
+			"wrongAnswers":   0,
+			"unanswered":     totalQuestions,
+			"isConnected":    false,
+			"hasAttempted":   false,
+			"status":         "not_attempted",
+			"rank":           nil,
+			"submittedAt":    nil,
+			"createdAt":      nil,
+			"updatedAt":      nil,
+		})
+	}
+
+	return report, len(sortedResults)
+}
+
+// GetQuizParticipationResults returns all registered teams for an event together with
+// their quiz results (if any), ensuring teams without quiz results stay in the report.
+func GetQuizParticipationResults(ctx context.Context, eventID, quizID primitive.ObjectID, totalQuestions int) ([]bson.M, int, error) {
+	// 1. Fetch all registered teams for this event
+	teamsColl := config.GetCollection("teams")
+	var teams []Team
+	if !eventID.IsZero() {
+		teamCursor, err := teamsColl.Find(ctx, bson.M{"eventId": eventID})
+		if err != nil {
+			return nil, 0, err
+		}
+		defer teamCursor.Close(ctx)
+		if err := teamCursor.All(ctx, &teams); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	// 2. Fetch all quiz results for this quiz
+	resultColl := config.GetCollection(GetResultCollectionName())
+	resCursor, err := resultColl.Find(ctx, bson.M{"quizId": quizID})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resCursor.Close(ctx)
+
+	var results []Result
+	if err := resCursor.All(ctx, &results); err != nil {
+		return nil, 0, err
+	}
+
+	// 3. Backfill any team info referenced in results that wasn't already in teams
+	existingTeams := make(map[primitive.ObjectID]bool, len(teams))
+	for _, t := range teams {
+		existingTeams[t.ID] = true
+	}
+	var missingTeamIDs []primitive.ObjectID
+	for _, r := range results {
+		if !existingTeams[r.TeamID] {
+			missingTeamIDs = append(missingTeamIDs, r.TeamID)
+			existingTeams[r.TeamID] = true
+		}
+	}
+	if len(missingTeamIDs) > 0 {
+		extraCursor, err := teamsColl.Find(ctx, bson.M{"_id": bson.M{"$in": missingTeamIDs}})
+		if err == nil {
+			defer extraCursor.Close(ctx)
+			var extraTeams []Team
+			if extraCursor.All(ctx, &extraTeams) == nil {
+				teams = append(teams, extraTeams...)
+			}
+		}
+	}
+
+	report, attemptedCount := BuildQuizParticipationResults(teams, results, quizID, totalQuestions)
+	return report, attemptedCount, nil
+}
+
 // GetResultsByQuiz retrieves all results for a quiz with team information
 func GetResultsByQuiz(ctx context.Context, quizID primitive.ObjectID) ([]bson.M, error) {
 	coll := config.GetCollection(GetResultCollectionName())
@@ -241,9 +432,10 @@ func EnsureResultIndexes(ctx context.Context) error {
 	return err
 }
 
-// UpdateResultScore manually adjusts a quiz result score
+// UpdateResultScore manually adjusts a quiz result score (creates a result if team hasn't attempted yet)
 func UpdateResultScore(ctx context.Context, quizID, teamID primitive.ObjectID, totalScore, correctAnswers int) error {
 	coll := config.GetCollection(GetResultCollectionName())
+	now := time.Now()
 	_, err := coll.UpdateOne(ctx,
 		bson.M{"quizId": quizID, "teamId": teamID},
 		bson.M{
@@ -251,9 +443,19 @@ func UpdateResultScore(ctx context.Context, quizID, teamID primitive.ObjectID, t
 				"totalScore":     totalScore,
 				"score":          totalScore, // Synced for consistency
 				"correctAnswers": correctAnswers,
-				"updatedAt":      time.Now(),
+				"updatedAt":      now,
+			},
+			"$setOnInsert": bson.M{
+				"quizId":       quizID,
+				"teamId":       teamID,
+				"wrongAnswers": 0,
+				"unanswered":   0,
+				"answers":      []Answer{},
+				"submittedAt":  now,
+				"createdAt":    now,
 			},
 		},
+		options.Update().SetUpsert(true),
 	)
 	return err
 }

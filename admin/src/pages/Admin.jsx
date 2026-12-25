@@ -544,36 +544,52 @@ const Admin = () => {
               </tr>
             </thead>
             <tbody>
-              {results.map((result, index) => (
-                <tr key={result._id}>
-                  <td className="font-medium">
-                    <span
-                      className={`rank-badge ${index === 0
-                        ? "rank-1"
-                        : index === 1
-                          ? "rank-2"
-                          : index === 2
-                            ? "rank-3"
-                            : "rank-other"
-                        }`}
-                    >
-                      {index + 1}
-                    </span>
-                  </td>
-                  <td className="font-medium text-foreground">
-                    {result.teamId?.teamName || "Unknown Team"}
-                  </td>
-                  <td className="text-muted-foreground">
-                    {result.teamId?.collegeName || "-"}
-                  </td>
-                  <td>
-                    <span className="px-3 py-1 rounded-full bg-green-500/10 text-green-500 font-semibold text-sm">
-                      {result.score}
-                    </span>
-                  </td>
-                  <td className="text-muted-foreground">{result.total}</td>
-                </tr>
-              ))}
+              {results.map((result, index) => {
+                const hasAttempted = result.hasAttempted !== false;
+                const rank = hasAttempted ? (result.rank ?? index + 1) : null;
+                return (
+                  <tr key={result._id || result.teamId?._id || index}>
+                    <td className="font-medium">
+                      {hasAttempted ? (
+                        <span
+                          className={`rank-badge ${rank === 1
+                            ? "rank-1"
+                            : rank === 2
+                              ? "rank-2"
+                              : rank === 3
+                                ? "rank-3"
+                                : "rank-other"
+                            }`}
+                        >
+                          {rank}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </td>
+                    <td className="font-medium text-foreground">
+                      {result.teamId?.teamName || "Unknown Team"}
+                    </td>
+                    <td className="text-muted-foreground">
+                      {result.teamId?.collegeName || "-"}
+                    </td>
+                    <td>
+                      {hasAttempted ? (
+                        <span className="px-3 py-1 rounded-full bg-green-500/10 text-green-500 font-semibold text-sm">
+                          {result.totalScore ?? result.score ?? 0}
+                        </span>
+                      ) : (
+                        <span className="px-3 py-1 rounded-full bg-amber-500/10 text-amber-500 font-medium text-xs">
+                          Not Attempted
+                        </span>
+                      )}
+                    </td>
+                    <td className="text-muted-foreground">
+                      {result.total ?? "-"}
+                    </td>
+                  </tr>
+                );
+              })}
               {results.length === 0 && (
                 <tr>
                   <td colSpan={5} className="text-center py-16">
@@ -582,7 +598,7 @@ const Admin = () => {
                         <Trophy className="h-8 w-8" />
                       </div>
                       <p className="text-muted-foreground">
-                        No results found yet
+                        No teams found yet
                       </p>
                     </div>
                   </td>
