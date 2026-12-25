@@ -77,7 +77,7 @@ const Admins = () => {
     try {
       const response = await adminApi.listAdmins();
       setAdmins(response.data?.data || response.data?.admins || []);
-    } catch (err) {
+    } catch {
       showError("Failed to fetch admins");
     } finally {
       setLoading(false);
@@ -107,6 +107,8 @@ const Admins = () => {
 
   // Open create modal
   const handleOpenCreate = () => {
+    if (!isSuperAdmin) return;
+
     setFormData({
       name: "",
       email: "",
@@ -131,6 +133,8 @@ const Admins = () => {
 
   // Open delete dialog
   const handleOpenDelete = (admin) => {
+    if (!isSuperAdmin || admin._id === currentAdmin?._id) return;
+
     setSelectedAdmin(admin);
     setDeleteDialogOpen(true);
     setOpenDropdown(null);
@@ -150,6 +154,7 @@ const Admins = () => {
   // Create admin
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (!isSuperAdmin) return;
 
     if (!formData.password || formData.password.length < 8) {
       showError("Password must be at least 8 characters");
@@ -195,6 +200,14 @@ const Admins = () => {
 
   // Delete admin
   const handleDelete = async () => {
+    if (
+      !isSuperAdmin ||
+      !selectedAdmin ||
+      selectedAdmin._id === currentAdmin?._id
+    ) {
+      return;
+    }
+
     try {
       await adminApi.deleteAdmin(selectedAdmin._id);
       success("Admin deleted successfully");
@@ -302,8 +315,7 @@ const Admins = () => {
       label: "",
       render: (_, admin) => {
         const isCurrentUser = admin._id === currentAdmin?._id;
-        const canModify =
-          !isCurrentUser && (isSuperAdmin || admin.role !== "super_admin");
+        const canModify = isSuperAdmin && !isCurrentUser;
 
         return (
           <div className="relative">
@@ -383,10 +395,12 @@ const Admins = () => {
             Manage admin accounts and permissions
           </p>
         </div>
-        <Button onClick={handleOpenCreate}>
-          <Plus className="h-4 w-4 mr-2" />
-          Add Admin
-        </Button>
+        {isSuperAdmin && (
+          <Button onClick={handleOpenCreate}>
+            <Plus className="h-4 w-4 mr-2" />
+            Add Admin
+          </Button>
+        )}
       </div>
 
       {/* Stats */}
