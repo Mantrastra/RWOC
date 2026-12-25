@@ -305,8 +305,9 @@ func GetTeamsByRoundWithDetails(ctx context.Context, eventID primitive.ObjectID,
 			"team._id":             1,
 			"team.teamName":        1,
 			"team.collegeName":     1,
-			"team.teamId":          1,
-			"team.teamLeader.name": 1,
+			"team.teamId":           1,
+			"team.teamLeader.name":  1,
+			"team.teamLeader.email": 1,
 		}}},
 	}
 

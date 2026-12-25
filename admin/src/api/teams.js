@@ -5,8 +5,14 @@ import api from "./index";
  * All team operations require an event slug
  */
 export const teamsApi = {
-  // Get all teams for an event
-  getAll: (eventSlug) => api.get(`/${eventSlug}/teams`),
+  // Get all teams for an event (optionally filtered by search query)
+  getAll: (eventSlug, search) => {
+    const trimmedSearch = typeof search === "string" ? search.trim() : "";
+    return api.get(
+      `/${eventSlug}/teams`,
+      trimmedSearch ? { params: { search: trimmedSearch } } : undefined
+    );
+  },
 
   // Toggle team active status
   toggleStatus: (eventSlug, teamId, isActive) =>

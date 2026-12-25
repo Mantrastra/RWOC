@@ -92,6 +92,9 @@ func (h *RoundHandler) GetTeamsByRound(w http.ResponseWriter, r *http.Request) {
 		statusFilter = &status
 	}
 
+	// Optional search filter
+	search := r.URL.Query().Get("search")
+
 	// Get event to check round config
 	event, err := models.GetEvent(ctx, eventID)
 	if err != nil {
@@ -149,6 +152,7 @@ func (h *RoundHandler) GetTeamsByRound(w http.ResponseWriter, r *http.Request) {
 		// Sort by rank
 		sortTeamsByRank(teams)
 
+		teams = models.FilterRoundTeamsBySearch(teams, search)
 		if teams == nil {
 			teams = []primitive.M{}
 		}
@@ -163,6 +167,7 @@ func (h *RoundHandler) GetTeamsByRound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	teams = models.FilterRoundTeamsBySearch(teams, search)
 	if teams == nil {
 		teams = []primitive.M{}
 	}

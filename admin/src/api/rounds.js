@@ -8,9 +8,14 @@ export const roundsApi = {
   // Get all rounds for an event with team counts
   getAll: (eventSlug) => api.get(`/${eventSlug}/rounds`),
 
-  // Get teams in a specific round with optional status filter
-  getTeams: (eventSlug, roundNum, status) =>
-    api.get(`/${eventSlug}/rounds/${roundNum}/teams`, { params: { status } }),
+  // Get teams in a specific round with optional status and search filters
+  getTeams: (eventSlug, roundNum, status, search) => {
+    const params = {};
+    if (status) params.status = status;
+    const trimmedSearch = typeof search === "string" ? search.trim() : "";
+    if (trimmedSearch) params.search = trimmedSearch;
+    return api.get(`/${eventSlug}/rounds/${roundNum}/teams`, { params });
+  },
 
   // Close a round and qualify top N teams
   closeRound: (eventSlug, roundNum, limit) =>

@@ -179,8 +179,11 @@ func (h *TeamHandler) GetTeams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	search := r.URL.Query().Get("search")
+	filter := models.BuildTeamSearchFilter(eventID, search)
+
 	coll := config.GetCollection("teams")
-	cursor, err := coll.Find(r.Context(), bson.M{"eventId": eventID})
+	cursor, err := coll.Find(r.Context(), filter)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to fetch teams")
 		return
