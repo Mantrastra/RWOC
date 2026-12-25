@@ -60,7 +60,7 @@ export default function EventsPage() {
         const eventList =
           response.data?.data ?? response.data?.events ?? response.data ?? [];
         const rows = Array.isArray(eventList) ? eventList : [];
-        setEvents(requestedFilter === "all" ? rows : rows.filter(e => e.status === requestedFilter));
+     setEvents(rows);
       } catch (error) {
         console.error('Failed to fetch events:', error);
       } finally {
@@ -87,8 +87,12 @@ export default function EventsPage() {
     { value: 'completed', label: 'Completed' },
   ];
 
-  const filteredEvents =
-    filter === 'all' ? events : events.filter(e => e.status === filter);
+const filteredEvents =
+    filter === 'all'
+      ? events
+      : filter === 'registration'
+        ? events.filter(e => e.isRegistrationOpen)
+        : events.filter(e => e.status === filter);
 
   return (
     <div className="min-h-screen bg-white dark:bg-neutral-950">
