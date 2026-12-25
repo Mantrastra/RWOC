@@ -405,6 +405,9 @@ func (h *QuizHandler) DeleteQuiz(w http.ResponseWriter, r *http.Request) {
 	respondSuccess(w, http.StatusOK, nil, "Quiz deleted successfully")
 }
 
+// submitGracePeriod lets the automatic submission sent at expiry reach the server
+const submitGracePeriod = 10 * time.Second
+
 // SubmitQuiz handles quiz submission (for static quizzes)
 func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	id, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
@@ -451,7 +454,7 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusForbidden, "This quiz has not started yet.")
 		return
 	}
-	if quiz.EndedAt != nil && now.After(*quiz.EndedAt) {
+	if quiz.EndedAt != nil && now.After(quiz.EndedAt.Add(submitGracePeriod)) {
 		respondError(w, http.StatusForbidden, "This quiz has already ended.")
 		return
 	}

@@ -6,7 +6,7 @@ import { useQuizSocketV2 } from "@/lib/useQuizSocketV2";
 import { motion } from "framer-motion";
 import { AlertCircle, CheckCircle, Clock, Loader2, Send, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../components/ui/button";
 import {
   Card,
@@ -27,6 +27,10 @@ export default function QuizDetailPage({ params }) {
   const [timeLeft, setTimeLeft] = useState(null);
   const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
   const [liveAnswerResult, setLiveAnswerResult] = useState(null);
+  // Refs update immediately, so they block repeat calls before a re-render
+  const submitLockRef = useRef(false);
+  const autoSubmittedRef = useRef(false);
+  const isExpired = timeLeft === 0;
 
   // Get team info for live quiz
   const team = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem("team") || "{}") : {};
@@ -107,7 +111,8 @@ export default function QuizDetailPage({ params }) {
   // Auto-submit when time runs out (static quizzes)
   useEffect(() => {
     if (quiz?.mode === "live") return;
-    if (timeLeft === 0 && !submitting && !success) {
+    if (timeLeft === 0 && !submitting && !autoSubmittedRef.current) {
+      autoSubmittedRef.current = true;
       handleSubmit();
     }
   }, [timeLeft, submitting, success]);
@@ -128,6 +133,8 @@ export default function QuizDetailPage({ params }) {
   };
 
   const handleSubmit = async () => {
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -164,6 +171,7 @@ export default function QuizDetailPage({ params }) {
         window.location.href = `/events/${slug}/quizzes`;
       }, 2000);
     } catch (err) {
+      submitLockRef.current = false; // allow a manual retry
       console.error("Submit error:", err);
       setError(err.response?.data?.error || "Failed to submit quiz");
     } finally {
@@ -186,24 +194,6 @@ export default function QuizDetailPage({ params }) {
       setError(err.message || "Failed to submit answer");
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
@@ -415,7 +405,7 @@ export default function QuizDetailPage({ params }) {
         </motion.div>
 
         {/* Timer */}
-        {timeLeft !== null && timeLeft > 0 && (
+        {timeLeft !== null && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -425,7 +415,7 @@ export default function QuizDetailPage({ params }) {
               <CardContent className="p-4 flex items-center gap-3">
                 <Clock className="w-5 h-5 text-cyan-400" />
                 <span className="text-white font-medium">
-                  Time Remaining: {formatTime(timeLeft)}
+                  {isExpired ? "Time expired" : `Time Remaining: ${formatTime(timeLeft)}`}
                 </span>
               </CardContent>
             </Card>
@@ -485,6 +475,7 @@ export default function QuizDetailPage({ params }) {
                             name={`question-${idx}`}
                             value={optionText}
                             checked={answers[idx] === optionText}
+                            disabled={isExpired}
                             onChange={(e) =>
                               handleAnswerChange(idx, e.target.value)
                             }
