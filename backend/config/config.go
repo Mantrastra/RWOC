@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"log"
 	"os"
 	"strconv"
@@ -54,7 +56,15 @@ func Load() *Config {
 	// Validate critical security configuration
 	jwtSecret := os.Getenv("JWT_SECRET")
 	if jwtSecret == "" || jwtSecret == "secret" {
-		log.Printf("[SECURITY] JWT_SECRET environment variable is weak or check failed")
+		if os.Getenv("ENV") == "production" || os.Getenv("GO_ENV") == "production" {
+			log.Fatal("[SECURITY] JWT_SECRET must be set to a strong value in production")
+		}
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			log.Fatal("[SECURITY] Failed to generate ephemeral JWT_SECRET:", err)
+		}
+		jwtSecret = hex.EncodeToString(buf)
+		log.Printf("[SECURITY] JWT_SECRET not set or weak; generated ephemeral secret for this session")
 	}
 
 	corsOrigins := getEnv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173")
@@ -66,7 +76,7 @@ func Load() *Config {
 		Port:             getEnv("PORT", "5000"),
 		MongoURI:         os.Getenv("MONGO_URI"),
 		MongoDBName:      getEnv("MONGO_DB", "events"),
-		JWTSecret:        getEnv("JWT_SECRET", "secret"),
+		JWTSecret:        jwtSecret,
 		JWTAccessExpiry:  getIntEnv("JWT_ACCESS_EXPIRY", 60), // Default 60 minutes
 		RedisHost:        getEnv("REDIS_HOST", "localhost"),
 		RedisPort:        redisPort,
