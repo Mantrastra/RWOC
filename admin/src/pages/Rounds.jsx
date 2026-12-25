@@ -162,8 +162,9 @@ const Rounds = () => {
   const filteredTeams = teams.filter((t) => {
     const name = t.team?.teamName?.toLowerCase() || "";
     const id = t.team?.teamId?.toLowerCase() || "";
-    const search = searchTerm.toLowerCase();
-    return name.includes(search) || id.includes(search);
+    const email = t.team?.teamLeader?.email?.toLowerCase() || "";
+    const search = searchTerm.trim().toLowerCase();
+    return name.includes(search) || id.includes(search) || email.includes(search);
   });
 
   if (!selectedEvent) {
