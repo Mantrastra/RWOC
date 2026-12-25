@@ -146,6 +146,11 @@ func (h *QuizHandler) GetQuizList(w http.ResponseWriter, r *http.Request) {
 	_, isAdmin := ctx.Value("adminClaims").(*models.AdminClaims)
 
 	filter := bson.M{"eventId": eventID}
+
+	if category := r.URL.Query().Get("category"); category != "" && category != "All" {
+	    filter["category"] = category
+	}
+
 	if mode != "" {
 		if mode == "static" {
 			// Static list shows: static, empty, or missing mode
@@ -189,10 +194,9 @@ func (h *QuizHandler) GetQuizList(w http.ResponseWriter, r *http.Request) {
 
 	var result []map[string]interface{}
 	for _, q := range filteredQuizzes {
-        if category := r.URL.Query().Get("category"); category != "" && q.Category != category { continue }
-		if !isAdmin && q.RoundNumber == 0 {
-			continue
-		}
+	if !isAdmin && q.RoundNumber == 0 {
+		continue
+	}
 		item := map[string]interface{}{
 			"_id":           q.ID,
 			"title":         q.Title,
