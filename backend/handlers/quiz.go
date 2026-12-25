@@ -11,6 +11,7 @@ import (
 	"github.com/vknow360/Rwoc_Backend/config"
 	"github.com/vknow360/Rwoc_Backend/middleware"
 	"github.com/vknow360/Rwoc_Backend/models"
+	"github.com/vknow360/Rwoc_Backend/services"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -653,6 +654,8 @@ func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Reque
 		respondError(w, http.StatusInternalServerError, "Failed to update score")
 		return
 	}
+
+	_ = services.NewCacheService().InvalidateQuizLeaderboard(r.Context(), quizID)
 
 	respondSuccess(w, http.StatusOK, nil, "Score updated successfully")
 }
