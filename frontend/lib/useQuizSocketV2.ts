@@ -50,6 +50,11 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
     const wsRef = useRef<WebSocket | null>(null);
     const requestIdRef = useRef(0);
     const pendingCallbacks = useRef<Map<string, (response: any) => void>>(new Map());
+    const onErrorRef = useRef(onError);
+
+    useEffect(() => {
+        onErrorRef.current = onError;
+    }, [onError]);
 
     const [connected, setConnected] = useState(false);
     const [connecting, setConnecting] = useState(true);
@@ -81,7 +86,8 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
             }, 10000);
         }
 
-        const message: any = { event, data: JSON.stringify(data || {}) };
+        // Send data as a JSON object to match backend WSMessage.Data (json.RawMessage)
+        const message: { event: string; data: unknown; requestId?: string } = { event, data: data || {} };
         if (requestId) {
             message.requestId = requestId;
         }
@@ -171,6 +177,7 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
 
         let reconnectTimeout: NodeJS.Timeout;
         let mounted = true;
+        let attempts = 0;
 
         const connect = () => {
             if (!mounted) return;
@@ -183,12 +190,13 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 if (!mounted) return;
                 setConnected(true);
                 setConnecting(false);
+                attempts = 0;
                 setReconnectAttempts(0);
 
                 // Join the quiz
                 sendMessage('team:join', { quizId, teamId }, (response) => {
                     if (!response.success) {
-                        onError?.(response.error || 'Failed to join quiz');
+                        onErrorRef.current?.(response.error || 'Failed to join quiz');
                         return;
                     }
 
@@ -211,10 +219,12 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 wsRef.current = null;
 
                 // Attempt reconnection
-                if (reconnectAttempts < 10) {
-                    const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
+                if (attempts < 10) {
+                    const delay = Math.min(1000 * Math.pow(2, attempts), 30000);
+                    attempts += 1;
                     reconnectTimeout = setTimeout(() => {
-                        setReconnectAttempts(prev => prev + 1);
+                        if (!mounted) return;
+                        setReconnectAttempts(attempts);
                         connect();
                     }, delay);
                 }
@@ -235,7 +245,7 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 wsRef.current = null;
             }
         };
-    }, [quizId, teamId, handleMessage, sendMessage, onError, reconnectAttempts]);
+    }, [quizId, teamId, handleMessage, sendMessage]);
 
     // Submit answer
     const submitAnswer = useCallback((questionIndex: number, selectedOption: number): Promise<AnswerResult> => {
