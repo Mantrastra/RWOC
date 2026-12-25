@@ -130,7 +130,7 @@ const Rounds = () => {
       fetchTeams();
       fetchRounds();
     } catch (err) {
-      error("Failed to promote team");
+      error(err.response?.data?.error || "Failed to promote team");
     }
   };
 
@@ -425,7 +425,12 @@ const Rounds = () => {
                                   size="sm"
                                   variant="ghost"
                                   className="h-8 w-8 p-0 text-green-500 hover:text-green-600 hover:bg-green-500/10"
-                                  title="Manually Promote"
+                                  disabled={team.status === "eliminated"}
+                                  title={
+                                    team.status === "eliminated"
+                                      ? "Eliminated teams cannot be promoted"
+                                      : "Manually Promote"
+                                  }
                                   onClick={() => handlePromote(team.teamId)}
                                 >
                                   <CheckCircle className="h-4 w-4" />
