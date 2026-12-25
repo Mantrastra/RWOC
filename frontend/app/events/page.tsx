@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Card,
@@ -53,20 +53,46 @@ export default function EventsPage() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
   const router = useRouter();
+  const latestRequestIdRef = useRef(0);
+  const activeControllerRef = useRef(null);
 
-  const fetchEvents = async (requestedFilter = "all") => {
-      try {
-        const response = await eventsApi.getAll();
-        const eventList =
-          response.data?.data ?? response.data?.events ?? response.data ?? [];
-        const rows = Array.isArray(eventList) ? eventList : [];
-        setEvents(requestedFilter === "all" ? rows : rows.filter(e => e.status === requestedFilter));
-      } catch (error) {
-        console.error('Failed to fetch events:', error);
-      } finally {
-        setLoading(false);
+  const fetchEvents = useCallback(async (requestedFilter = 'all') => {
+    activeControllerRef.current?.abort();
+
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+    const requestId = ++latestRequestIdRef.current;
+    setLoading(true);
+
+    try {
+      const response = await eventsApi.getAll({ signal: controller.signal });
+      if (controller.signal.aborted || requestId !== latestRequestIdRef.current) {
+        return;
       }
-    };
+
+      const eventList =
+        response.data?.data ?? response.data?.events ?? response.data ?? [];
+      const rows = Array.isArray(eventList) ? eventList : [];
+      setEvents(
+        requestedFilter === 'all'
+          ? rows
+          : rows.filter(event => event.status === requestedFilter),
+      );
+    } catch (error) {
+      if (!controller.signal.aborted && requestId === latestRequestIdRef.current) {
+        console.error('Failed to fetch events:', error);
+      }
+    } finally {
+      if (requestId === latestRequestIdRef.current) {
+        if (activeControllerRef.current === controller) {
+          activeControllerRef.current = null;
+        }
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('teamToken');
@@ -77,8 +103,12 @@ export default function EventsPage() {
       return;
     }
 
-    fetchEvents();
-  }, [router]);
+    fetchEvents('all');
+
+    return () => {
+      activeControllerRef.current?.abort();
+    };
+  }, [fetchEvents, router]);
 
   const statusFilters = [
     { value: 'all', label: 'All Events' },
@@ -239,7 +269,13 @@ export default function EventsPage() {
                   : 'Try adjusting your filters to see more events'}
               </p>
               {filter !== 'all' && (
-                <Button onClick={() => setFilter('all')} variant="outline">
+                <Button
+                  onClick={() => {
+                    setFilter('all');
+                    fetchEvents('all');
+                  }}
+                  variant="outline"
+                >
                   Clear Filters
                 </Button>
               )}

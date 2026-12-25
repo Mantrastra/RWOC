@@ -6,7 +6,7 @@ import api from './api';
  */
 export const eventsApi = {
   // Get all events (public sees published only)
-  getAll: () => api.get('/events'),
+  getAll: (config = {}) => api.get('/events', config),
 
   // Get single event by ID
   getById: id => api.get(`/events/${id}`),
