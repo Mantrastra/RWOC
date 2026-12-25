@@ -291,6 +291,11 @@ func QualifyTeamsForRound2(ctx context.Context, eventID, quizID primitive.Object
 			continue
 		}
 
+		// Never qualify teams eliminated in Round 1
+		if IsTeamEliminatedFromRound(ctx, eventID, result.TeamID, 1) {
+			continue
+		}
+
 		// Create or update team points record
 		tp := TeamPoints{
 			ID:                primitive.NewObjectID(),
@@ -344,7 +349,15 @@ func QualifyTeamsForRound3(ctx context.Context, eventID primitive.ObjectID, limi
 		if err := cursor.Decode(&tp); err != nil {
 			continue
 		}
+		// Never qualify teams eliminated in Round 1 or Round 2
+		if IsTeamEliminatedFromRound(ctx, eventID, tp.TeamID, 1) || IsTeamEliminatedFromRound(ctx, eventID, tp.TeamID, 2) {
+			continue
+		}
 		teamIDs = append(teamIDs, tp.TeamID)
+	}
+
+	if len(teamIDs) == 0 {
+		return 0, nil
 	}
 
 	// Mark as qualified

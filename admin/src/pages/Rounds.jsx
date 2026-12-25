@@ -119,7 +119,11 @@ const Rounds = () => {
     }
   };
 
-  const handlePromote = async (teamId) => {
+  const handlePromote = async (teamId, currentStatus) => {
+    if (currentStatus === "eliminated") {
+      error("Cannot promote an eliminated team");
+      return;
+    }
     try {
       await roundsApi.promoteTeam(
         selectedEvent.slug,
@@ -130,7 +134,7 @@ const Rounds = () => {
       fetchTeams();
       fetchRounds();
     } catch (err) {
-      error("Failed to promote team");
+      error(err.response?.data?.error || "Failed to promote team");
     }
   };
 
@@ -420,17 +424,31 @@ const Rounds = () => {
                           </td>
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
-                              {team.status !== "qualified" && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-8 w-8 p-0 text-green-500 hover:text-green-600 hover:bg-green-500/10"
-                                  title="Manually Promote"
-                                  onClick={() => handlePromote(team.teamId)}
-                                >
-                                  <CheckCircle className="h-4 w-4" />
-                                </Button>
-                              )}
+                              {team.status !== "qualified" &&
+                                (team.status === "eliminated" ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled
+                                    aria-disabled="true"
+                                    className="h-8 w-8 p-0 text-muted-foreground opacity-40 cursor-not-allowed"
+                                    title="Cannot promote an eliminated team"
+                                  >
+                                    <CheckCircle className="h-4 w-4" />
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-8 w-8 p-0 text-green-500 hover:text-green-600 hover:bg-green-500/10"
+                                    title="Manually Promote"
+                                    onClick={() =>
+                                      handlePromote(team.teamId, team.status)
+                                    }
+                                  >
+                                    <CheckCircle className="h-4 w-4" />
+                                  </Button>
+                                ))}
                               {team.status !== "eliminated" && (
                                 <Button
                                   size="sm"
