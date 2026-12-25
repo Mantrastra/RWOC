@@ -237,15 +237,25 @@ func (h *Hub) ClearRoomContexts(quizID string) {
 	slog.Info("[WS] Cleared contexts for quiz room", "quizId", quizID, "count", len(clientIDs))
 }
 
+// broadcastLocal broadcasts an event directly to local WebSocket rooms.
+func (h *Hub) broadcastLocal(quizID, eventType, roomType string, data interface{}) {
+	switch roomType {
+	case "admin":
+		h.BroadcastToAdminRoom(quizID, eventType, data)
+	case "all":
+		h.BroadcastToRoom(quizID, eventType, data)
+		h.BroadcastToAdminRoom(quizID, eventType, data)
+	default:
+		h.BroadcastToRoom(quizID, eventType, data)
+	}
+}
+
 // PublishEvent publishes an event to Redis for cross-instance broadcasting
 func (h *Hub) PublishEvent(ctx context.Context, quizID, eventType, roomType string, data interface{}) error {
-	if !config.IsRedisAvailable() {
+	client := config.GetRedisClient()
+	if client == nil {
 		// Fallback to local broadcast
-		if roomType == "admin" {
-			h.BroadcastToAdminRoom(quizID, eventType, data)
-		} else {
-			h.BroadcastToRoom(quizID, eventType, data)
-		}
+		h.broadcastLocal(quizID, eventType, roomType, data)
 		return nil
 	}
 
@@ -260,12 +270,28 @@ func (h *Hub) PublishEvent(ctx context.Context, quizID, eventType, roomType stri
 		return err
 	}
 
-	return config.RedisClient.Publish(ctx, "quiz:events", payload).Err()
+	if err := client.Publish(ctx, "quiz:events", payload).Err(); err != nil {
+		slog.Warn("[WS] Redis publish failed, falling back to local broadcast", "error", err)
+		h.broadcastLocal(quizID, eventType, roomType, data)
+		return nil
+	}
+	return nil
 }
 
 // subscribeToRedis listens for events from other instances with reconnection
 func (h *Hub) subscribeToRedis() {
 	const retryDelay = 5 * time.Second
+
+	waitRetry := func() bool {
+		timer := time.NewTimer(retryDelay)
+		defer timer.Stop()
+		select {
+		case <-h.ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	}
 
 	for {
 		select {
@@ -274,27 +300,32 @@ func (h *Hub) subscribeToRedis() {
 		default:
 		}
 
-		if !config.IsRedisAvailable() {
+		client := config.GetRedisClient()
+		if client == nil {
 			slog.Info("[WS] Redis not available, waiting to retry...")
-			time.Sleep(retryDelay)
+			if !waitRetry() {
+				return
+			}
 			continue
 		}
 
-		pubsub := config.RedisClient.Subscribe(h.ctx, "quiz:events")
+		pubsub := client.Subscribe(h.ctx, "quiz:events")
 		slog.Info("[WS] Subscribed to Redis Pub/Sub channel: quiz:events")
 
 		// Process messages until error or context cancellation
+		ch := pubsub.Channel()
+	pubsubLoop:
 		for {
 			select {
 			case <-h.ctx.Done():
-				pubsub.Close()
+				_ = pubsub.Close()
 				return
-			case msg, ok := <-pubsub.Channel():
+			case msg, ok := <-ch:
 				if !ok {
-					// Channel closed, need to reconnect
+					// Channel closed, break out of pubsubLoop to reconnect
 					slog.Warn("[WS] Redis Pub/Sub channel closed, reconnecting...")
-					pubsub.Close()
-					break
+					_ = pubsub.Close()
+					break pubsubLoop
 				}
 
 				var event PubSubEvent
@@ -304,20 +335,14 @@ func (h *Hub) subscribeToRedis() {
 				}
 
 				// Broadcast to local clients
-				switch event.RoomType {
-				case "admin":
-					h.BroadcastToAdminRoom(event.QuizID, event.EventType, event.Data)
-				case "all":
-					h.BroadcastToRoom(event.QuizID, event.EventType, event.Data)
-					h.BroadcastToAdminRoom(event.QuizID, event.EventType, event.Data)
-				default:
-					h.BroadcastToRoom(event.QuizID, event.EventType, event.Data)
-				}
+				h.broadcastLocal(event.QuizID, event.EventType, event.RoomType, event.Data)
 			}
 		}
 
 		// Wait before reconnecting
-		time.Sleep(retryDelay)
+		if !waitRetry() {
+			return
+		}
 	}
 }
 

@@ -35,7 +35,8 @@ func (c *CacheService) GetCachedIssuesLeaderboard(
 	eventID primitive.ObjectID,
 	limit int,
 ) ([]models.LeaderboardEntry, error) {
-	if !config.IsRedisAvailable() {
+	client := config.GetRedisClient()
+	if client == nil {
 		// Redis not available, fallback to direct DB query
 		return models.GetIssuesLeaderboard(ctx, eventID, limit)
 	}
@@ -43,7 +44,7 @@ func (c *CacheService) GetCachedIssuesLeaderboard(
 	cacheKey := getLeaderboardCacheKey(eventID, 3, limit) // Round 3 = Issues
 
 	// Try cache first
-	cached, err := config.RedisClient.Get(ctx, cacheKey).Bytes()
+	cached, err := client.Get(ctx, cacheKey).Bytes()
 	if err == nil {
 		var entries []models.LeaderboardEntry
 		if jsonErr := json.Unmarshal(cached, &entries); jsonErr == nil {
@@ -63,6 +64,10 @@ func (c *CacheService) GetCachedIssuesLeaderboard(
 
 	// Store in cache (async to not block response)
 	go func() {
+		c := config.GetRedisClient()
+		if c == nil {
+			return
+		}
 		cacheCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 
@@ -72,7 +77,7 @@ func (c *CacheService) GetCachedIssuesLeaderboard(
 			return
 		}
 
-		if setErr := config.RedisClient.Set(cacheCtx, cacheKey, data, LeaderboardCacheTTL).Err(); setErr != nil {
+		if setErr := c.Set(cacheCtx, cacheKey, data, LeaderboardCacheTTL).Err(); setErr != nil {
 			slog.Warn("failed to cache leaderboard", "error", setErr)
 		}
 	}()
@@ -86,14 +91,15 @@ func (c *CacheService) GetCachedQuizLeaderboard(
 	quizID primitive.ObjectID,
 	limit int,
 ) ([]models.ResultWithTeam, error) {
-	if !config.IsRedisAvailable() {
+	client := config.GetRedisClient()
+	if client == nil {
 		return models.GetLeaderboard(ctx, quizID, limit)
 	}
 
 	cacheKey := fmt.Sprintf("quiz_lb:%s:l%d", quizID.Hex(), limit)
 
 	// Try cache first
-	cached, err := config.RedisClient.Get(ctx, cacheKey).Bytes()
+	cached, err := client.Get(ctx, cacheKey).Bytes()
 	if err == nil {
 		var entries []models.ResultWithTeam
 		if jsonErr := json.Unmarshal(cached, &entries); jsonErr == nil {
@@ -109,11 +115,15 @@ func (c *CacheService) GetCachedQuizLeaderboard(
 
 	// Store in cache
 	go func() {
+		c := config.GetRedisClient()
+		if c == nil {
+			return
+		}
 		cacheCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 
 		data, _ := json.Marshal(entries)
-		config.RedisClient.Set(cacheCtx, cacheKey, data, LeaderboardCacheTTL).Err()
+		c.Set(cacheCtx, cacheKey, data, LeaderboardCacheTTL).Err()
 	}()
 
 	return entries, nil
@@ -122,17 +132,18 @@ func (c *CacheService) GetCachedQuizLeaderboard(
 // InvalidateLeaderboard clears leaderboard cache for an event
 // Should be called after point updates
 func (c *CacheService) InvalidateLeaderboard(ctx context.Context, eventID primitive.ObjectID) error {
-	if !config.IsRedisAvailable() {
+	client := config.GetRedisClient()
+	if client == nil {
 		return nil
 	}
 
 	// Use SCAN to find and delete all leaderboard keys for this event
 	pattern := fmt.Sprintf("lb:%s:*", eventID.Hex())
-	iter := config.RedisClient.Scan(ctx, 0, pattern, 100).Iterator()
+	iter := client.Scan(ctx, 0, pattern, 100).Iterator()
 
 	deletedCount := 0
 	for iter.Next(ctx) {
-		if err := config.RedisClient.Del(ctx, iter.Val()).Err(); err != nil {
+		if err := client.Del(ctx, iter.Val()).Err(); err != nil {
 			slog.Warn("failed to delete cache key", "key", iter.Val(), "error", err)
 		} else {
 			deletedCount++
@@ -148,15 +159,16 @@ func (c *CacheService) InvalidateLeaderboard(ctx context.Context, eventID primit
 
 // InvalidateQuizLeaderboard clears quiz leaderboard cache
 func (c *CacheService) InvalidateQuizLeaderboard(ctx context.Context, quizID primitive.ObjectID) error {
-	if !config.IsRedisAvailable() {
+	client := config.GetRedisClient()
+	if client == nil {
 		return nil
 	}
 
 	pattern := fmt.Sprintf("quiz_lb:%s:*", quizID.Hex())
-	iter := config.RedisClient.Scan(ctx, 0, pattern, 100).Iterator()
+	iter := client.Scan(ctx, 0, pattern, 100).Iterator()
 
 	for iter.Next(ctx) {
-		config.RedisClient.Del(ctx, iter.Val())
+		client.Del(ctx, iter.Val())
 	}
 
 	return iter.Err()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -13,6 +14,7 @@ import (
 
 var RedisClient *redis.Client
 var redisAvailable bool
+var redisMu sync.RWMutex
 
 const (
 	TTLQuizState   = 2 * time.Hour
@@ -22,38 +24,64 @@ const (
 )
 
 func ConnectRedis() error {
-	if AppConfig.RedisDisabled {
-		log.Println("[Redis] Disabled via env")
+	if AppConfig.RedisDisabled || AppConfig.RedisHost == "" {
+		redisMu.Lock()
+		RedisClient = nil
+		redisAvailable = false
+		redisMu.Unlock()
+		if AppConfig.RedisDisabled {
+			log.Println("[Redis] Disabled via env - single-server mode")
+		} else {
+			log.Println("[Redis] REDIS_HOST not set - single-server mode")
+		}
 		return nil
 	}
 
-	RedisClient = redis.NewClient(&redis.Options{
+	client := redis.NewClient(&redis.Options{
 		Addr:         fmt.Sprintf("%s:%d", AppConfig.RedisHost, AppConfig.RedisPort),
 		Username:     AppConfig.RedisUsername,
 		Password:     AppConfig.RedisPassword,
 		DB:           0,
-		DialTimeout:  5 * time.Second,
-		ReadTimeout:  3 * time.Second,
-		WriteTimeout: 3 * time.Second,
+		DialTimeout:  2 * time.Second,
+		ReadTimeout:  2 * time.Second,
+		WriteTimeout: 2 * time.Second,
+		MaxRetries:   1,
 		PoolSize:     10,
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	if err := RedisClient.Ping(ctx).Err(); err != nil {
-		log.Printf("[Redis] Not available: %v - single-server mode", err)
+	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
+		redisMu.Lock()
 		RedisClient = nil
+		redisAvailable = false
+		redisMu.Unlock()
+		log.Printf("[Redis] Not available: %v - single-server mode", err)
 		return nil
 	}
 
+	redisMu.Lock()
+	RedisClient = client
 	redisAvailable = true
+	redisMu.Unlock()
 	log.Println("[Redis] Connected (25MB optimized mode)")
 	return nil
 }
 
+// GetRedisClient returns the active Redis client safely, or nil if unavailable.
+func GetRedisClient() *redis.Client {
+	redisMu.RLock()
+	defer redisMu.RUnlock()
+	if !redisAvailable || RedisClient == nil {
+		return nil
+	}
+	return RedisClient
+}
+
 func IsRedisAvailable() bool {
-	return redisAvailable && RedisClient != nil
+	return GetRedisClient() != nil
 }
 
 // Quiz2Redis operations
@@ -78,7 +106,8 @@ type QuizState struct {
 }
 
 func (r *Quiz2RedisOps) SetQuizState(ctx context.Context, quizID string, status string, questionIdx int, startedAt time.Time, autoAdvance bool) error {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil
 	}
 	aa := 0
@@ -92,14 +121,15 @@ func (r *Quiz2RedisOps) SetQuizState(ctx context.Context, quizID string, status 
 		AutoAdvance:        aa,
 	}
 	data, _ := json.Marshal(state)
-	return RedisClient.Set(ctx, r.key(quizID, "s"), data, TTLQuizState).Err()
+	return client.Set(ctx, r.key(quizID, "s"), data, TTLQuizState).Err()
 }
 
 func (r *Quiz2RedisOps) GetQuizState(ctx context.Context, quizID string) (*QuizState, error) {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil, nil
 	}
-	data, err := RedisClient.Get(ctx, r.key(quizID, "s")).Bytes()
+	data, err := client.Get(ctx, r.key(quizID, "s")).Bytes()
 	if err != nil {
 		return nil, nil
 	}
@@ -109,11 +139,12 @@ func (r *Quiz2RedisOps) GetQuizState(ctx context.Context, quizID string) (*QuizS
 }
 
 func (r *Quiz2RedisOps) UpdateLeaderboard(ctx context.Context, quizID, teamID string, score float64) error {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil
 	}
 	key := r.key(quizID, "lb")
-	pipe := RedisClient.Pipeline()
+	pipe := client.Pipeline()
 	pipe.ZAdd(ctx, key, redis.Z{Score: score, Member: teamID})
 	pipe.ZRemRangeByRank(ctx, key, 0, -101)
 	pipe.Expire(ctx, key, TTLLeaderboard)
@@ -122,23 +153,25 @@ func (r *Quiz2RedisOps) UpdateLeaderboard(ctx context.Context, quizID, teamID st
 }
 
 func (r *Quiz2RedisOps) GetLeaderboard(ctx context.Context, quizID string, limit int64) ([]redis.Z, error) {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil, nil
 	}
 	if limit > 50 {
 		limit = 50
 	}
-	return RedisClient.ZRevRangeWithScores(ctx, r.key(quizID, "lb"), 0, limit-1).Result()
+	return client.ZRevRangeWithScores(ctx, r.key(quizID, "lb"), 0, limit-1).Result()
 }
 
 func (r *Quiz2RedisOps) MarkAnswerSubmitted(ctx context.Context, quizID, teamID string, questionIdx int) (bool, error) {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return true, nil
 	}
 	key := r.key(quizID, fmt.Sprintf("a%d", questionIdx))
 	offset := r.teamOffset(teamID)
 
-	wasSet, err := RedisClient.GetBit(ctx, key, offset).Result()
+	wasSet, err := client.GetBit(ctx, key, offset).Result()
 	if err != nil {
 		return true, nil
 	}
@@ -146,7 +179,7 @@ func (r *Quiz2RedisOps) MarkAnswerSubmitted(ctx context.Context, quizID, teamID 
 		return false, nil
 	}
 
-	pipe := RedisClient.Pipeline()
+	pipe := client.Pipeline()
 	pipe.SetBit(ctx, key, offset, 1)
 	pipe.Expire(ctx, key, TTLSubmitted)
 	pipe.Exec(ctx)
@@ -154,21 +187,23 @@ func (r *Quiz2RedisOps) MarkAnswerSubmitted(ctx context.Context, quizID, teamID 
 }
 
 func (r *Quiz2RedisOps) HasSubmittedAnswer(ctx context.Context, quizID, teamID string, questionIdx int) bool {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return false
 	}
 	key := r.key(quizID, fmt.Sprintf("a%d", questionIdx))
-	val, _ := RedisClient.GetBit(ctx, key, r.teamOffset(teamID)).Result()
+	val, _ := client.GetBit(ctx, key, r.teamOffset(teamID)).Result()
 	return val == 1
 }
 
 func (r *Quiz2RedisOps) AddConnectedTeam(ctx context.Context, quizID, teamID, socketID string) error {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil
 	}
 	key := r.key(quizID, "c")
 	// Store full socket ID for session tracking
-	pipe := RedisClient.Pipeline()
+	pipe := client.Pipeline()
 	pipe.HSet(ctx, key, teamID, socketID)
 	pipe.Expire(ctx, key, TTLConnected)
 	_, err := pipe.Exec(ctx)
@@ -177,38 +212,42 @@ func (r *Quiz2RedisOps) AddConnectedTeam(ctx context.Context, quizID, teamID, so
 
 // GetTeamSocket returns the socket ID for a team connected to a quiz
 func (r *Quiz2RedisOps) GetTeamSocket(ctx context.Context, quizID, teamID string) (string, error) {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return "", nil
 	}
-	return RedisClient.HGet(ctx, r.key(quizID, "c"), teamID).Result()
+	return client.HGet(ctx, r.key(quizID, "c"), teamID).Result()
 }
 
 func (r *Quiz2RedisOps) RemoveConnectedTeam(ctx context.Context, quizID, teamID string) error {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil
 	}
-	return RedisClient.HDel(ctx, r.key(quizID, "c"), teamID).Err()
+	return client.HDel(ctx, r.key(quizID, "c"), teamID).Err()
 }
 
 func (r *Quiz2RedisOps) GetConnectedCount(ctx context.Context, quizID string) (int64, error) {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return 0, nil
 	}
-	return RedisClient.HLen(ctx, r.key(quizID, "c")).Result()
+	return client.HLen(ctx, r.key(quizID, "c")).Result()
 }
 
 func (r *Quiz2RedisOps) CleanupQuiz(ctx context.Context, quizID string) error {
-	if !IsRedisAvailable() {
+	client := GetRedisClient()
+	if client == nil {
 		return nil
 	}
 	pattern := fmt.Sprintf("q2:%s:*", quizID)
-	iter := RedisClient.Scan(ctx, 0, pattern, 100).Iterator()
+	iter := client.Scan(ctx, 0, pattern, 100).Iterator()
 	var keys []string
 	for iter.Next(ctx) {
 		keys = append(keys, iter.Val())
 	}
 	if len(keys) > 0 {
-		RedisClient.Del(ctx, keys...)
+		client.Del(ctx, keys...)
 		log.Printf("[Redis] Cleaned up %d keys for quiz %s", len(keys), quizID)
 	}
 	return nil

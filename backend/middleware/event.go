@@ -33,8 +33,8 @@ func EventSlugMiddleware(next http.Handler) http.Handler {
 		var eventID primitive.ObjectID
 		cacheKey := "event:slug:" + slug
 
-		if config.IsRedisAvailable() {
-			cached, err := config.RedisClient.Get(r.Context(), cacheKey).Result()
+		if client := config.GetRedisClient(); client != nil {
+			cached, err := client.Get(r.Context(), cacheKey).Result()
 			if err == nil && cached != "" {
 				eventID, _ = primitive.ObjectIDFromHex(cached)
 			}
@@ -55,8 +55,8 @@ func EventSlugMiddleware(next http.Handler) http.Handler {
 			eventID = event.ID
 
 			// Cache for 24 hours
-			if config.IsRedisAvailable() {
-				config.RedisClient.Set(r.Context(), cacheKey, eventID.Hex(), 24*60*60*1000000000) // 24h in nanoseconds
+			if client := config.GetRedisClient(); client != nil {
+				client.Set(r.Context(), cacheKey, eventID.Hex(), 24*60*60*1000000000) // 24h in nanoseconds
 			}
 		}
 
