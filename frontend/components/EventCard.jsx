@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Calendar, CheckCircle, Clock, Users, Zap } from 'lucide-react';
 import Link from 'next/link';
@@ -27,6 +28,13 @@ export default function EventCard({ event, index = 0 }) {
 
   const statusInfo = statusConfig[status] || statusConfig.draft;
   const StatusIcon = statusInfo.icon;
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [banner]);
+
+  const hasBanner = Boolean(banner && banner.trim()) && !imgError;
 
   return (
     <motion.div
@@ -39,16 +47,26 @@ export default function EventCard({ event, index = 0 }) {
       <Link href={`/events/${slug || _id}`}>
         <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-neutral-900/80 to-neutral-950/80 border border-neutral-800/50 hover:border-cyan-500/30 transition-all duration-500 hover:shadow-[0_0_40px_rgba(6,182,212,0.15)]">
           {/* Banner Image */}
-          {banner && (
-            <div className="relative h-40 overflow-hidden">
-              <img
-                src={banner}
-                alt={title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-transparent" />
-            </div>
-          )}
+          <div className="relative h-40 overflow-hidden">
+            {hasBanner ? (
+              <>
+                <img
+                  src={banner}
+                  alt={title}
+                  onError={() => setImgError(true)}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-transparent" />
+              </>
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-neutral-800 via-neutral-900 to-neutral-950 flex flex-col items-center justify-center gap-2 px-4 text-center">
+                <Calendar className="w-8 h-8 text-cyan-400/70" />
+                <span className="text-xs font-medium text-neutral-400 line-clamp-1">
+                  {title || 'Event Banner'}
+                </span>
+              </div>
+            )}
+          </div>
 
           {/* Content */}
           <div className="p-6 space-y-4">
