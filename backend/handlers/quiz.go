@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -13,6 +14,7 @@ import (
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -404,7 +406,7 @@ func (h *QuizHandler) DeleteQuiz(w http.ResponseWriter, r *http.Request) {
 
 	respondSuccess(w, http.StatusOK, nil, "Quiz deleted successfully")
 }
-
+var inFlightQuizSubmissions sync.Map
 // SubmitQuiz handles quiz submission (for static quizzes)
 func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	id, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
@@ -462,9 +464,22 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Guard against concurrent duplicate submissions for the same quiz and team
+	submissionKey := id.Hex() + ":" + teamID.Hex()
+	if _, loaded := inFlightQuizSubmissions.LoadOrStore(submissionKey, struct{}{}); loaded {
+		respondError(w, http.StatusConflict, "You have already attempted this quiz.")
+		return
+	}
+	defer inFlightQuizSubmissions.Delete(submissionKey)
+
 	// Check if already submitted
 	resultColl := config.GetCollection(models.GetResultCollectionName())
-	count, _ := resultColl.CountDocuments(ctx, bson.M{"quizId": id, "teamId": teamID})
+	count, err := resultColl.CountDocuments(ctx, bson.M{"quizId": id, "teamId": teamID})
+	if err != nil {
+		slog.Error("Failed to check existing quiz submission", "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to verify quiz submission")
+		return
+	}
 	if count > 0 {
 		respondError(w, http.StatusConflict, "You have already attempted this quiz.")
 		return
@@ -524,7 +539,15 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save result with totalScore
-	models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions))
+	if _, err := models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions)); err != nil {
+		if mongo.IsDuplicateKeyError(err) {
+			respondError(w, http.StatusConflict, "You have already attempted this quiz.")
+			return
+		}
+		slog.Error("Failed to save quiz result", "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to save quiz submission")
+		return
+	}
 
 	// Update team's round score if quiz is linked to a round
 	if quiz.RoundNumber > 0 {
