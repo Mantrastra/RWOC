@@ -32,9 +32,11 @@ const Login = () => {
   // Redirect if already authenticated
   const from = location.state?.from?.pathname || "/";
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const [isOutage, setIsOutage] = useState(false);
+
+  const attemptLogin = async () => {
     setError("");
+    setIsOutage(false);
 
     if (!email.trim()) {
       setError("Email is required");
@@ -54,14 +56,45 @@ const Login = () => {
         setTimeout(() => {
           navigate(from, { replace: true });
         }, 100);
+      } else if (result.status === 503) {
+        setIsOutage(true);
+        setError("Login service is temporarily unavailable. Please try again.");
+      } else if (result.status === 401) {
+        setIsOutage(false);
+        setError(
+          result.error ||
+            "Invalid credentials. Please check your email and password."
+        );
       } else {
-        setError(result.error || "Invalid credentials");
+        setIsOutage(false);
+        setError(
+          result.error || "Unable to sign in right now. Please try again."
+        );
       }
     } catch (err) {
-      setError("An unexpected error occurred. Please try again.");
+      const status = err.response?.status;
+      if (status === 503) {
+        setIsOutage(true);
+        setError("Login service is temporarily unavailable. Please try again.");
+      } else if (status === 401) {
+        setIsOutage(false);
+        setError(
+          err.response?.data?.error ||
+            err.response?.data?.message ||
+            "Invalid credentials. Please check your email and password."
+        );
+      } else {
+        setIsOutage(false);
+        setError("An unexpected error occurred. Please try again.");
+      }
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await attemptLogin();
   };
 
   // Show loading while auth context is initializing
@@ -163,9 +196,21 @@ const Login = () => {
 
             {/* Error Message */}
             {error && (
-              <div className="flex items-center gap-3 p-4 bg-destructive/10 border border-destructive/20 rounded-xl text-destructive text-sm fade-in">
-                <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                {error}
+              <div className="flex items-center justify-between gap-3 p-4 bg-destructive/10 border border-destructive/20 rounded-xl text-destructive text-sm fade-in">
+                <div className="flex items-center gap-3">
+                  <AlertCircle className="h-5 w-5 flex-shrink-0" />
+                  <span>{error}</span>
+                </div>
+                {isOutage && (
+                  <button
+                    type="button"
+                    onClick={attemptLogin}
+                    disabled={isLoading}
+                    className="px-3 py-1 rounded-lg bg-destructive/20 hover:bg-destructive/30 text-destructive text-xs font-medium transition-colors disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
 
