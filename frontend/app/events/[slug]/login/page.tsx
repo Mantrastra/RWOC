@@ -31,6 +31,7 @@ const LoginContent = ({ slug }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [isOutage, setIsOutage] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const { login } = useAuth();
@@ -59,9 +60,9 @@ const LoginContent = ({ slug }) => {
     fetchEvent();
   }, [slug]);
 
-  const handleSubmit = async e => {
-    e.preventDefault();
+  const attemptLogin = async () => {
     setError('');
+    setIsOutage(false);
     setLoading(true);
 
     try {
@@ -70,18 +71,42 @@ const LoginContent = ({ slug }) => {
         router.replace(`/events/${slug}/dashboard`);
         return;
       }
-      setError(result?.error || 'Login failed. Please check your credentials.');
+      if (result?.status === 503) {
+        setIsOutage(true);
+        setError(
+          result.error ||
+            'Login service is temporarily unavailable. Please try again.'
+        );
+      } else if (result?.status === 401) {
+        setError(result.error || 'Invalid Team ID or password.');
+      } else {
+        setError(result?.error || 'Login failed. Please try again.');
+      }
     } catch (err) {
-      console.error('Login error:', err);
-      console.error('Error response:', err.response);
-      setError(
-        err.response?.data?.error ||
-          err.response?.data?.message ||
-          'Login failed. Please check your credentials.'
-      );
+      const status = err.response?.status;
+      if (status === 503) {
+        setIsOutage(true);
+        setError(
+          err.response?.data?.error ||
+            'Login service is temporarily unavailable. Please try again.'
+        );
+      } else if (status === 401) {
+        setError(err.response?.data?.error || 'Invalid Team ID or password.');
+      } else {
+        setError(
+          err.response?.data?.error ||
+            err.response?.data?.message ||
+            'Login failed. Please try again.'
+        );
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async e => {
+    e.preventDefault();
+    await attemptLogin();
   };
 
   if (eventLoading) {
@@ -211,8 +236,24 @@ const LoginContent = ({ slug }) => {
               </div>
 
               {error && (
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm text-center">
-                  {error}
+                <div
+                  className={`p-3 rounded-xl text-sm text-center space-y-2 ${
+                    isOutage
+                      ? 'bg-amber-500/10 border border-amber-500/20 text-amber-300'
+                      : 'bg-red-500/10 border border-red-500/20 text-red-400'
+                  }`}
+                >
+                  <p>{error}</p>
+                  {isOutage && (
+                    <button
+                      type="button"
+                      onClick={attemptLogin}
+                      disabled={loading}
+                      className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-medium transition-colors disabled:opacity-50"
+                    >
+                      Retry
+                    </button>
+                  )}
                 </div>
               )}
 

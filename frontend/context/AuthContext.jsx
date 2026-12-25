@@ -53,9 +53,15 @@ export const AuthProvider = ({ children }) => {
       setTeam(teamData);
       return { success: true, data: teamData };
     } catch (err) {
-      const errorMessage = getErrorMessage(err);
+      const status = err.response?.status;
+      const errorMessage =
+        status === 503
+          ? 'Login service is temporarily unavailable. Please try again.'
+          : status === 401
+            ? 'Invalid Team ID or password.'
+            : getErrorMessage(err);
       setError(errorMessage);
-      return { success: false, error: errorMessage };
+      return { success: false, error: errorMessage, status };
     } finally {
       setLoading(false);
     }

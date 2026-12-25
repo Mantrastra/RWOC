@@ -23,6 +23,7 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [isOutage, setIsOutage] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const { login, isAuthenticated, loading } = useAuth();
@@ -32,9 +33,9 @@ const Login = () => {
   // Redirect if already authenticated
   const from = location.state?.from?.pathname || "/";
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const attemptLogin = async () => {
     setError("");
+    setIsOutage(false);
 
     if (!email.trim()) {
       setError("Email is required");
@@ -54,14 +55,37 @@ const Login = () => {
         setTimeout(() => {
           navigate(from, { replace: true });
         }, 100);
+      } else if (result.status === 503) {
+        setIsOutage(true);
+        setError(
+          result.error ||
+            "Login service is temporarily unavailable. Please try again.",
+        );
+      } else if (result.status === 401) {
+        setError(result.error || "Invalid email or password.");
       } else {
-        setError(result.error || "Invalid credentials");
+        setError(result.error || "Login failed. Please try again.");
       }
     } catch (err) {
-      setError("An unexpected error occurred. Please try again.");
+      const status = err.response?.status;
+      if (status === 503) {
+        setIsOutage(true);
+        setError(
+          "Login service is temporarily unavailable. Please try again.",
+        );
+      } else if (status === 401) {
+        setError("Invalid email or password.");
+      } else {
+        setError("An unexpected error occurred. Please try again.");
+      }
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await attemptLogin();
   };
 
   // Show loading while auth context is initializing
@@ -163,9 +187,27 @@ const Login = () => {
 
             {/* Error Message */}
             {error && (
-              <div className="flex items-center gap-3 p-4 bg-destructive/10 border border-destructive/20 rounded-xl text-destructive text-sm fade-in">
-                <AlertCircle className="h-5 w-5 flex-shrink-0" />
-                {error}
+              <div
+                className={`flex items-center justify-between gap-3 p-4 rounded-xl text-sm fade-in border ${
+                  isOutage
+                    ? "bg-amber-500/10 border-amber-500/20 text-amber-300"
+                    : "bg-destructive/10 border-destructive/20 text-destructive"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <AlertCircle className="h-5 w-5 flex-shrink-0" />
+                  <span>{error}</span>
+                </div>
+                {isOutage && (
+                  <button
+                    type="button"
+                    onClick={attemptLogin}
+                    disabled={isLoading}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-medium transition-colors disabled:opacity-50 flex-shrink-0"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
 
