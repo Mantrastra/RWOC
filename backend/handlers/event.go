@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -120,6 +122,28 @@ func (h *EventHandler) GetEventBySlugHandler(w http.ResponseWriter, r *http.Requ
 	respondSuccess(w, http.StatusOK, event, "")
 }
 
+// parseEventDate converts valid date strings to time.Time (stored as BSON Date),
+// treats nil/empty strings as nil, and rejects invalid formats or non-string types.
+func parseEventDate(val interface{}) (interface{}, error) {
+	if val == nil {
+		return nil, nil
+	}
+	str, isStr := val.(string)
+	if !isStr {
+		return nil, fmt.Errorf("expected date string")
+	}
+	str = strings.TrimSpace(str)
+	if str == "" {
+		return nil, nil
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
+		if parsed, err := time.Parse(layout, str); err == nil {
+			return parsed, nil
+		}
+	}
+	return nil, fmt.Errorf("invalid date format")
+}
+
 // UpdateEventHandler updates an event
 func (h *EventHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Request) {
 	idStr := chi.URLParam(r, "id")
@@ -151,11 +175,31 @@ func (h *EventHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Request
 	// Parse date fields from ISO/datetime strings to time.Time so MongoDB stores BSON Dates
 	for _, dateField := range []string{"registrationStart", "registrationEnd", "eventStart", "eventEnd"} {
 		if val, ok := filteredUpdate[dateField]; ok {
-			if str, isStr := val.(string); isStr && str != "" {
-				for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-					if parsed, err := time.Parse(layout, str); err == nil {
-						filteredUpdate[dateField] = parsed
-						break
+			parsed, err := parseEventDate(val)
+			if err != nil {
+				respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid date for %s", dateField))
+				return
+			}
+			filteredUpdate[dateField] = parsed
+		}
+	}
+
+	// Also parse round startDate/endDate strings so nested round dates are stored as BSON Dates
+	if roundsRaw, ok := filteredUpdate["rounds"]; ok {
+		if rounds, ok := roundsRaw.([]interface{}); ok {
+			for i, item := range rounds {
+				roundMap, ok := item.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				for _, dateField := range []string{"startDate", "endDate"} {
+					if val, exists := roundMap[dateField]; exists {
+						parsed, err := parseEventDate(val)
+						if err != nil {
+							respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid date for rounds[%d].%s", i, dateField))
+							return
+						}
+						roundMap[dateField] = parsed
 					}
 				}
 			}
