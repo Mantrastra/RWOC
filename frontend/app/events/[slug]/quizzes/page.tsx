@@ -54,15 +54,18 @@ export default function QuizzesPage({ params }) {
       return;
     }
 
+    let cancelled = false;
     const fetchData = async () => {
       try {
         const eventRes = await eventsApi.getBySlug(slug);
+        if (cancelled) return;
         const eventData = eventRes.data?.data || eventRes.data;
         setEvent(eventData);
 
         // Fetch team status
         try {
           const dashRes = await teamsApi.getDashboard(slug);
+          if (cancelled) return;
           const dashData = dashRes.data?.data || dashRes.data;
           const currentRound =
             dashData?.roundStatuses?.reduce((max, r) => {
@@ -81,16 +84,24 @@ export default function QuizzesPage({ params }) {
         }
 
         const quizRes = await quizzesApi.getAll(slug, category);
+        if (cancelled) return;
         const quizList = quizRes.data?.data ?? quizRes.data ?? [];
-        console.log(quizList)
         setQuizzes(Array.isArray(quizList) ? quizList : []);
       } catch (err) {
-        console.error("Failed to fetch data:", err);
+        if (!cancelled) {
+          console.error("Failed to fetch data:", err);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
     fetchData();
+
+    return () => {
+      cancelled = true;
+    };
   }, [slug, router, category]);
 
   const visibleQuizzes = quizzes

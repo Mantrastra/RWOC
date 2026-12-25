@@ -188,9 +188,12 @@ func (h *QuizHandler) GetQuizList(w http.ResponseWriter, r *http.Request) {
 	// Note: We use the synced ScheduledAt/EndedAt fields
 	filteredQuizzes := quizzes
 
+	categoryFilter := strings.TrimSpace(r.URL.Query().Get("category"))
 	var result []map[string]interface{}
 	for _, q := range filteredQuizzes {
-        if category := r.URL.Query().Get("category"); category != "" && q.Category != category { continue }
+		if categoryFilter != "" && !strings.EqualFold(categoryFilter, "all") && !strings.EqualFold(q.Category, categoryFilter) {
+			continue
+		}
 		if !isAdmin && q.RoundNumber == 0 {
 			continue
 		}
@@ -198,6 +201,7 @@ func (h *QuizHandler) GetQuizList(w http.ResponseWriter, r *http.Request) {
 			"_id":           q.ID,
 			"title":         q.Title,
 			"description":   q.Description,
+			"category":      q.Category,
 			"mode":          q.Mode,
 			"status":        q.Status,
 			"createdAt":     q.CreatedAt,
