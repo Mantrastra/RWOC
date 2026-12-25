@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   useCallback,
 } from "react";
 import { eventsApi } from "../api/events";
@@ -25,6 +26,7 @@ export const EventProvider = ({ children }) => {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const fetchRequestRef = useRef(0);
 
   // Get the event slug for API calls
   const eventSlug = selectedEvent?.slug;
@@ -50,11 +52,13 @@ export const EventProvider = ({ children }) => {
   const fetchEvents = useCallback(async () => {
     if (!isAuthenticated) return;
 
+    const requestId = ++fetchRequestRef.current;
     setLoading(true);
     setError(null);
 
     try {
       const response = await eventsApi.getAll();
+      if (requestId !== fetchRequestRef.current) return;
       console.log("Events API response:", response.data);
       // Ensure we always get an array - handle null data explicitly
       let eventList = response.data?.data ?? response.data?.events ?? [];
@@ -73,10 +77,13 @@ export const EventProvider = ({ children }) => {
         setSelectedEvent(eventToSelect);
       }
     } catch (err) {
+      if (requestId !== fetchRequestRef.current) return;
       console.error("Failed to fetch events:", err);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [isAuthenticated]);
 
@@ -85,8 +92,11 @@ export const EventProvider = ({ children }) => {
     if (isAuthenticated) {
       fetchEvents();
     } else {
+      fetchRequestRef.current += 1;
       setEvents([]);
       setSelectedEvent(null);
+      setLoading(false);
+      setError(null);
     }
   }, [isAuthenticated, fetchEvents]);
 
@@ -121,6 +131,7 @@ export const EventProvider = ({ children }) => {
     try {
       const response = await eventsApi.create(data);
       const newEvent = response.data.data || response.data;
+      fetchRequestRef.current += 1;
       setEvents((prev) => [newEvent, ...prev]);
       return { success: true, data: newEvent };
     } catch (err) {
@@ -143,6 +154,7 @@ export const EventProvider = ({ children }) => {
   const deleteEvent = async (id) => {
     try {
       await eventsApi.delete(id);
+      fetchRequestRef.current += 1;
       setEvents((prev) => prev.filter((e) => e._id !== id));
       // If deleted event was selected, select another
       if (selectedEvent?._id === id) {

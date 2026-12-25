@@ -457,7 +457,14 @@ export default function HomeClient() {
           ) : events.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {events.slice(0, 6).map((event, index) => {
-                const status = statusConfig[event.status] || statusConfig.draft;
+                const status =
+                  event.status === 'registration' && !event.isRegistrationOpen
+                    ? {
+                        label: 'Registration Closed',
+                        color: 'bg-amber-600',
+                        icon: Clock,
+                      }
+                    : statusConfig[event.status] || statusConfig.draft;
                 const StatusIcon = status.icon;
 
                 return (
