@@ -46,27 +46,41 @@ const AuditLogs = () => {
     limit: 20,
     total: 0,
     totalPages: 0,
+    hasPrev: false,
+    hasNext: false,
   });
 
   // Fetch logs
   useEffect(() => {
-    fetchLogs();
-  }, [pagination.page, actionFilter]);
+    fetchLogs(pagination.page, pagination.limit);
+  }, [pagination.page, pagination.limit]);
 
-  const fetchLogs = async () => {
+  const fetchLogs = async (
+    page = pagination.page,
+    limit = pagination.limit,
+  ) => {
     setLoading(true);
     try {
-      const response = await adminApi.getAuditLogs(
-        pagination.page,
-        pagination.limit,
-      );
-      // Backend returns { success, data: [...logs], total, page, limit }
+      const response = await adminApi.getAuditLogs(page, limit);
+      // Backend returns { success, data: [...logs], total, totalPages, page, limit, hasPrev, hasNext }
       const logsData = response.data?.data || [];
+      const total = Number(response.data?.total ?? 0);
+      const effectiveLimit = Number(response.data?.limit ?? limit) || limit;
+      const effectivePage = Number(response.data?.page ?? page) || 1;
+      const totalPages =
+        response.data?.totalPages ??
+        (total > 0 ? Math.ceil(total / effectiveLimit) : 0);
       setLogs(Array.isArray(logsData) ? logsData : []);
       setPagination((prev) => ({
         ...prev,
-        total: response.data?.total || 0,
-        totalPages: Math.ceil((response.data?.total || 0) / pagination.limit),
+        page: effectivePage,
+        limit: effectiveLimit,
+        total,
+        totalPages,
+        hasPrev: response.data?.hasPrev ?? effectivePage > 1,
+        hasNext:
+          response.data?.hasNext ??
+          (totalPages > 0 && effectivePage < totalPages),
       }));
     } catch (err) {
       console.error("Audit logs error:", err);
@@ -76,16 +90,19 @@ const AuditLogs = () => {
     }
   };
 
-  // Filter logs by search
+  // Filter logs by action and search
   const filteredLogs = logs.filter((log) => {
+    const matchesAction =
+      actionFilter === "all" ||
+      String(log.action ?? "").toLowerCase() === actionFilter.toLowerCase();
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return matchesAction;
     const matchesSearch =
-      log.adminEmail?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.action?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.resource?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.details?.description
-        ?.toLowerCase()
-        .includes(searchTerm.toLowerCase());
-    return matchesSearch;
+      String(log.adminEmail ?? "").toLowerCase().includes(query) ||
+      String(log.action ?? "").toLowerCase().includes(query) ||
+      String(log.resource ?? "").toLowerCase().includes(query) ||
+      String(log.details?.description ?? "").toLowerCase().includes(query);
+    return matchesAction && matchesSearch;
   });
 
   // Format date
@@ -174,7 +191,8 @@ const AuditLogs = () => {
 
   // Handle page change
   const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= pagination.totalPages) {
+    const maxPage = Math.max(1, pagination.totalPages);
+    if (!loading && newPage >= 1 && newPage <= maxPage) {
       setPagination((prev) => ({ ...prev, page: newPage }));
     }
   };
@@ -205,7 +223,7 @@ const AuditLogs = () => {
             Track all administrative actions
           </p>
         </div>
-        <Button variant="outline" onClick={fetchLogs} disabled={loading}>
+        <Button variant="outline" onClick={() => fetchLogs()} disabled={loading}>
           <RefreshCw
             className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`}
           />
@@ -221,7 +239,12 @@ const AuditLogs = () => {
             type="text"
             placeholder="Search logs..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setPagination((prev) =>
+                prev.page === 1 ? prev : { ...prev, page: 1 },
+              );
+            }}
             className="w-full pl-10 pr-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
           />
         </div>
@@ -454,7 +477,7 @@ const AuditLogs = () => {
               variant="outline"
               size="sm"
               onClick={() => handlePageChange(pagination.page - 1)}
-              disabled={pagination.page === 1}
+              disabled={loading || pagination.page <= 1 || !pagination.hasPrev}
             >
               Previous
             </Button>
@@ -462,7 +485,11 @@ const AuditLogs = () => {
               variant="outline"
               size="sm"
               onClick={() => handlePageChange(pagination.page + 1)}
-              disabled={pagination.page === pagination.totalPages}
+              disabled={
+                loading ||
+                pagination.page >= pagination.totalPages ||
+                !pagination.hasNext
+              }
             >
               Next
             </Button>
