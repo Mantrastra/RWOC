@@ -1,0 +1,51 @@
+
+name: RWOC CI
+
+on:
+  push:
+    branches: [main, master, develop, package]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Verify RWOC Applications
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+
+      - name: Install root dependencies
+        run: npm install
+
+      - name: Install frontend dependencies
+        run: npm install --prefix frontend
+
+      - name: Install admin dependencies
+        run: npm install --prefix admin
+
+      - name: Download Go dependencies
+        run: go -C backend mod download
+
+      - name: Verify Go backend
+        run: go -C backend build ./...
+
+      - name: Verify frontend build
+        run: npm run build --prefix frontend
+
+      - name: Verify admin build
+        run: npm run build --prefix admin
