@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -10,12 +11,18 @@ import (
 	"github.com/vknow360/Rwoc_Backend/config"
 )
 
+const maxUploadSize = 10 << 20 // 10MB max
+const cloudinaryUploadTimeout = 60 * time.Second
+
 func UploadImage(w http.ResponseWriter, r *http.Request) {
-	r.ParseMultipartForm(10 << 20) // 10MB max
+	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
+		respondJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid multipart upload"})
+		return
+	}
 
 	file, _, err := r.FormFile("image")
 	if err != nil {
-		respondJSON(w, 400, map[string]string{"message": "No file uploaded"})
+		respondJSON(w, http.StatusBadRequest, map[string]string{"message": "No file uploaded"})
 		return
 	}
 	defer file.Close()
@@ -26,20 +33,33 @@ func UploadImage(w http.ResponseWriter, r *http.Request) {
 		config.AppConfig.CloudinarySecret,
 	)
 	if err != nil {
-		respondJSON(w, 500, map[string]string{"message": err.Error()})
+		respondJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), cloudinaryUploadTimeout)
 	defer cancel()
 
 	result, err := cld.Upload.Upload(ctx, file, uploader.UploadParams{
 		Folder: "rwoc-quiz",
 	})
 	if err != nil {
-		respondJSON(w, 500, map[string]string{"message": err.Error()})
+		if errors.Is(err, context.DeadlineExceeded) {
+			respondJSON(w, http.StatusGatewayTimeout, map[string]string{"message": "Image upload timed out. Please try again."})
+			return
+		}
+		if errors.Is(err, context.Canceled) {
+			respondJSON(w, http.StatusRequestTimeout, map[string]string{"message": "Image upload cancelled."})
+			return
+		}
+		respondJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 		return
 	}
 
-	respondJSON(w, 200, map[string]string{"url": result.SecureURL})
+	if result == nil || result.SecureURL == "" {
+		respondJSON(w, http.StatusBadGateway, map[string]string{"message": "Upload completed without returning an image URL."})
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{"url": result.SecureURL})
 }

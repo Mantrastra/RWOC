@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
 const CreateQuiz = ({ onBack }) => {
   const [password, setPassword] = useState(localStorage.getItem("adminPassword") || "");
@@ -33,24 +33,42 @@ const CreateQuiz = ({ onBack }) => {
     setQuestions(newQuestions);
   };
 
+  const uploadingRef = useRef(false);
+
   const handleImageUpload = async (file) => {
+    if (!file || uploadingRef.current) return null;
     const formData = new FormData();
     formData.append("image", file);
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 65000);
+
+    uploadingRef.current = true;
+    setUploading(true);
     try {
-      setUploading(true);
       const res = await fetch("/api/upload", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
       const data = await res.json();
-      setUploading(false);
+      if (!res.ok) {
+        alert(data?.message || "Error uploading image");
+        return null;
+      }
       return data.url;
     } catch (error) {
       console.error("Error uploading image:", error);
-      setUploading(false);
-      alert("Error uploading image");
+      alert(
+        error.name === "AbortError"
+          ? "Image upload timed out. Please try again."
+          : "Error uploading image"
+      );
       return null;
+    } finally {
+      clearTimeout(timeoutId);
+      uploadingRef.current = false;
+      setUploading(false);
     }
   };
 
@@ -196,6 +214,7 @@ const CreateQuiz = ({ onBack }) => {
                         <input
                             type="file"
                             accept="image/*"
+                            disabled={uploading}
                             onChange={(e) => handleQuestionImageUpload(qIndex, e.target.files[0])}
                             style={{ color: 'var(--text-muted)' }}
                         />
@@ -235,6 +254,7 @@ const CreateQuiz = ({ onBack }) => {
                                         <input
                                             type="file"
                                             accept="image/*"
+                                            disabled={uploading}
                                             onChange={(e) => handleOptionImageUpload(qIndex, oIndex, e.target.files[0])}
                                             style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}
                                         />

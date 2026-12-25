@@ -75,6 +75,9 @@ func main() {
 	wsv2Server.Run()
 	r.Handle("/ws", wsv2Server)
 
+	// Upload route uses a longer timeout to accommodate slow Cloudinary uploads
+	r.With(chimiddleware.Timeout(65*time.Second), httprate.LimitByIP(100, 1*time.Minute)).Post("/api/upload", handlers.UploadImage)
+
 	// Protected/Standard Route Middlewares
 	r.Group(func(r chi.Router) {
 		r.Use(chimiddleware.Timeout(30 * time.Second))
@@ -137,8 +140,6 @@ func main() {
 				"timestamp": time.Now().Format(time.RFC3339),
 			})
 		})
-
-		r.Post("/api/upload", handlers.UploadImage)
 
 		// Swagger UI
 		r.Get("/docs/swagger", http.RedirectHandler("/docs/swagger/", http.StatusMovedPermanently).ServeHTTP)

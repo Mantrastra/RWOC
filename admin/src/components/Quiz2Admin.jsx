@@ -19,7 +19,7 @@ import {
   XCircle,
   MoreVertical, // Added missing import
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Input } from "./ui/input";
@@ -59,6 +59,8 @@ const Quiz2Admin = () => {
   // View state
   const [view, setView] = useState("list"); // list, create, control, results
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const uploadingRef = useRef(false);
   const [quizzes, setQuizzes] = useState([]);
 
   // Selected quiz for control
@@ -465,22 +467,40 @@ const Quiz2Admin = () => {
   };
 
   const handleQuestionImageUpload = async (index, file) => {
-    if (!file) return;
+    if (!file || uploadingRef.current) return;
+    uploadingRef.current = true;
+    setUploading(true);
     try {
       const url = await uploadImage(file);
       handleQuestionChange(index, "questionImage", url);
-    } catch {
-      alert("Image upload failed");
+    } catch (err) {
+      showError(
+        err.code === "ECONNABORTED"
+          ? "Image upload timed out. Please try again."
+          : err.response?.data?.message || "Image upload failed"
+      );
+    } finally {
+      uploadingRef.current = false;
+      setUploading(false);
     }
   };
 
   const handleOptionImageUpload = async (qIndex, oIndex, file) => {
-    if (!file) return;
+    if (!file || uploadingRef.current) return;
+    uploadingRef.current = true;
+    setUploading(true);
     try {
       const url = await uploadImage(file);
       handleOptionChange(qIndex, oIndex, "image", url);
-    } catch {
-      alert("Image upload failed");
+    } catch (err) {
+      showError(
+        err.code === "ECONNABORTED"
+          ? "Image upload timed out. Please try again."
+          : err.response?.data?.message || "Image upload failed"
+      );
+    } finally {
+      uploadingRef.current = false;
+      setUploading(false);
     }
   };
 
@@ -649,6 +669,7 @@ const Quiz2Admin = () => {
                     <Input
                       type="file"
                       accept="image/*"
+                      disabled={uploading}
                       onChange={(e) =>
                         handleQuestionImageUpload(qIndex, e.target.files[0])
                       }
@@ -769,6 +790,7 @@ const Quiz2Admin = () => {
                         <Input
                           type="file"
                           accept="image/*"
+                          disabled={uploading}
                           className="input-premium text-xs file:bg-secondary/50 file:text-foreground file:border-0"
                           onChange={(e) =>
                             handleOptionImageUpload(
@@ -803,7 +825,7 @@ const Quiz2Admin = () => {
           <Button
             type="submit"
             className="w-full h-14 btn-premium text-base font-semibold"
-            disabled={loading}
+            disabled={loading || uploading}
           >
             {loading ? (
               <Loader2 className="animate-spin" />
