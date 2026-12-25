@@ -6,7 +6,7 @@ import { useQuizSocketV2 } from "@/lib/useQuizSocketV2";
 import { motion } from "framer-motion";
 import { AlertCircle, CheckCircle, Clock, Loader2, Send, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../components/ui/button";
 import {
   Card,
@@ -28,6 +28,13 @@ export default function QuizDetailPage({ params }) {
   const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
   const [liveAnswerResult, setLiveAnswerResult] = useState(null);
 
+  const answersRef = useRef(answers);
+  const quizRef = useRef(quiz);
+  const timeLeftRef = useRef(timeLeft);
+  const expiresAtRef = useRef(null);
+  const hasSubmittedRef = useRef(false);
+  const redirectTimeoutRef = useRef(null);
+
   // Get team info for live quiz
   const team = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem("team") || "{}") : {};
   const teamId = team._id || team.id || "";
@@ -48,12 +55,39 @@ export default function QuizDetailPage({ params }) {
     onError: (err) => setError(err),
   });
 
+  const getTimerStorageKey = () =>
+    `quiz_timer_${slug}_${id}_${teamId || "anon"}`;
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    quizRef.current = quiz;
+  }, [quiz]);
+
+  useEffect(() => {
+    timeLeftRef.current = timeLeft;
+  }, [timeLeft]);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current) {
+        clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const token = localStorage.getItem("teamToken");
     if (!token) {
       window.location.href = `/events/${slug}/login`;
       return;
     }
+
+    let cancelled = false;
+    hasSubmittedRef.current = false;
+    expiresAtRef.current = null;
 
     const fetchQuiz = async () => {
       try {
@@ -62,6 +96,7 @@ export default function QuizDetailPage({ params }) {
         const quizData = response.data?.data || response.data;
         console.log("Quiz data received:", quizData);
         console.log("Questions:", quizData?.questions);
+        if (cancelled) return;
         setQuiz(quizData);
 
         if (quizData?.mode !== "live") {
@@ -72,45 +107,97 @@ export default function QuizDetailPage({ params }) {
           });
           setAnswers(initialAnswers);
 
-          // Set timer if available
+          // Set timer if available (persist deadline so expiry does not restart)
           if (quizData.timeLimit) {
-            setTimeLeft(quizData.timeLimit * 60);
+            const totalSeconds = Math.max(0, Math.round(quizData.timeLimit * 60));
+            const storageKey = getTimerStorageKey();
+            let nextTimeLeft = totalSeconds;
+
+            try {
+              const savedRaw = localStorage.getItem(storageKey);
+              const saved = savedRaw ? JSON.parse(savedRaw) : null;
+              if (saved && typeof saved.expiresAt === "number") {
+                expiresAtRef.current = saved.expiresAt;
+                if (saved.submitted) {
+                  hasSubmittedRef.current = true;
+                  nextTimeLeft = 0;
+                  if (saved.errorMessage) {
+                    setError(saved.errorMessage);
+                  } else {
+                    setSuccess("Quiz submitted successfully!");
+                  }
+                } else {
+                  nextTimeLeft = Math.max(
+                    0,
+                    Math.ceil((saved.expiresAt - Date.now()) / 1000),
+                  );
+                }
+              } else {
+                const expiresAt = Date.now() + totalSeconds * 1000;
+                expiresAtRef.current = expiresAt;
+                localStorage.setItem(
+                  storageKey,
+                  JSON.stringify({ expiresAt, submitted: false }),
+                );
+              }
+            } catch {
+              expiresAtRef.current = Date.now() + totalSeconds * 1000;
+            }
+
+            setTimeLeft(nextTimeLeft);
           }
         }
       } catch (err) {
         console.error("Failed to fetch quiz:", err);
-        setError("Failed to load quiz");
+        if (!cancelled) {
+          setError("Failed to load quiz");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
     fetchQuiz();
+    return () => {
+      cancelled = true;
+    };
   }, [slug, id]);
+
+  const hasActiveTimer =
+    quiz?.mode !== "live" && timeLeft !== null && timeLeft > 0;
 
   // Timer countdown (static quizzes)
   useEffect(() => {
-    if (quiz?.mode === "live") return;
-    if (timeLeft === null || timeLeft <= 0) return;
+    if (!hasActiveTimer) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
-        if (prev <= 1) {
+        if (prev === null || prev <= 1) {
           return 0;
+        }
+        if (expiresAtRef.current !== null) {
+          const nextFromClock = Math.max(
+            0,
+            Math.ceil((expiresAtRef.current - Date.now()) / 1000),
+          );
+          return Math.min(prev - 1, nextFromClock);
         }
         return prev - 1;
       });
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft]);
-  // Auto-submit when time runs out (static quizzes)
+  }, [hasActiveTimer]);
+
+  // Auto-submit once when time runs out (static quizzes)
   useEffect(() => {
     if (quiz?.mode === "live") return;
-    if (timeLeft === 0 && !submitting && !success) {
-      handleSubmit();
+    if (timeLeft === 0 && !hasSubmittedRef.current && !submitting && !success) {
+      handleSubmit(true);
     }
-  }, [timeLeft, submitting, success]);
+  }, [quiz?.mode, timeLeft, submitting, success]);
 
   // Reset selected option when question changes
   useEffect(() => {
@@ -127,23 +214,30 @@ export default function QuizDetailPage({ params }) {
     }));
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (isAutoSubmit = false) => {
+    const currentQuiz = quizRef.current;
+    if (!currentQuiz || hasSubmittedRef.current || submitting || success) {
+      return;
+    }
+
+    hasSubmittedRef.current = true;
     setSubmitting(true);
     setError(null);
 
     try {
-      console.log("Current answers:", answers);
-      console.log("Quiz questions:", quiz?.questions);
+      const currentAnswers = answersRef.current;
+      console.log("Current answers:", currentAnswers);
+      console.log("Quiz questions:", currentQuiz?.questions);
 
       // Format answers as array of indices for backend
-      const formattedAnswers = quiz.questions.map((question, idx) => {
-        const selectedOption = answers[idx];
+      const formattedAnswers = (currentQuiz.questions || []).map((question, idx) => {
+        const selectedOption = currentAnswers[idx];
 
         // Find the index of the selected option
         const optionText =
-          typeof question.options[0] === "string"
+          typeof question.options?.[0] === "string"
             ? question.options
-            : question.options.map((opt) =>
+            : (question.options || []).map((opt) =>
               typeof opt === "string" ? opt : opt?.text,
             );
 
@@ -159,13 +253,42 @@ export default function QuizDetailPage({ params }) {
 
       await quizzesApi.submit(slug, id, formattedAnswers);
       setSuccess("Quiz submitted successfully!");
+      if (timeLeftRef.current !== null) {
+        setTimeLeft(0);
+      }
 
-      setTimeout(() => {
+      try {
+        localStorage.setItem(
+          getTimerStorageKey(),
+          JSON.stringify({
+            expiresAt: expiresAtRef.current ?? Date.now(),
+            submitted: true,
+          }),
+        );
+      } catch {}
+
+      redirectTimeoutRef.current = setTimeout(() => {
         window.location.href = `/events/${slug}/quizzes`;
       }, 2000);
     } catch (err) {
       console.error("Submit error:", err);
-      setError(err.response?.data?.error || "Failed to submit quiz");
+      const errMessage = err.response?.data?.error || "Failed to submit quiz";
+      setError(errMessage);
+
+      if (isAutoSubmit || timeLeftRef.current === 0 || err.response?.status === 409) {
+        try {
+          localStorage.setItem(
+            getTimerStorageKey(),
+            JSON.stringify({
+              expiresAt: expiresAtRef.current ?? Date.now(),
+              submitted: err.response?.status === 409,
+              errorMessage: err.response?.status === 409 ? errMessage : undefined,
+            }),
+          );
+        } catch {}
+      } else {
+        hasSubmittedRef.current = false;
+      }
     } finally {
       setSubmitting(false);
     }
@@ -186,24 +309,6 @@ export default function QuizDetailPage({ params }) {
       setError(err.message || "Failed to submit answer");
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
@@ -415,17 +520,31 @@ export default function QuizDetailPage({ params }) {
         </motion.div>
 
         {/* Timer */}
-        {timeLeft !== null && timeLeft > 0 && (
+        {timeLeft !== null && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             className="mb-6"
           >
-            <Card className="border-cyan-500/20 bg-cyan-500/5">
+            <Card
+              className={
+                timeLeft === 0
+                  ? "border-red-500/30 bg-red-500/10"
+                  : "border-cyan-500/20 bg-cyan-500/5"
+              }
+            >
               <CardContent className="p-4 flex items-center gap-3">
-                <Clock className="w-5 h-5 text-cyan-400" />
+                <Clock
+                  className={
+                    timeLeft === 0
+                      ? "w-5 h-5 text-red-400"
+                      : "w-5 h-5 text-cyan-400"
+                  }
+                />
                 <span className="text-white font-medium">
-                  Time Remaining: {formatTime(timeLeft)}
+                  {timeLeft === 0
+                    ? `Time Expired (${formatTime(0)})`
+                    : `Time Remaining: ${formatTime(timeLeft)}`}
                 </span>
               </CardContent>
             </Card>
@@ -475,7 +594,11 @@ export default function QuizDetailPage({ params }) {
                       return (
                         <label
                           key={optIdx}
-                          className={`flex items-center gap-3 p-3 rounded-lg border transition-all cursor-pointer ${answers[idx] === optionText
+                          className={`flex items-center gap-3 p-3 rounded-lg border transition-all ${
+                            submitting || Boolean(success) || timeLeft === 0
+                              ? "cursor-not-allowed opacity-60"
+                              : "cursor-pointer"
+                          } ${answers[idx] === optionText
                             ? "border-cyan-500 bg-cyan-500/10"
                             : "border-neutral-700 hover:border-neutral-600"
                             }`}
@@ -485,6 +608,7 @@ export default function QuizDetailPage({ params }) {
                             name={`question-${idx}`}
                             value={optionText}
                             checked={answers[idx] === optionText}
+                            disabled={submitting || Boolean(success) || timeLeft === 0}
                             onChange={(e) =>
                               handleAnswerChange(idx, e.target.value)
                             }
@@ -507,8 +631,8 @@ export default function QuizDetailPage({ params }) {
             <CardContent className="p-4">
               {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
               <Button
-                onClick={handleSubmit}
-                disabled={submitting || success}
+                onClick={() => handleSubmit(false)}
+                disabled={submitting || Boolean(success) || timeLeft === 0}
                 className="w-full"
                 size="lg"
               >
