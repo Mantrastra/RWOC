@@ -178,7 +178,15 @@ export default function EventsPage() {
                   >
                     <Link href={`/events/${event.slug}`}>
                       <Card className="group h-full hover:border-cyan-600 dark:hover:border-cyan-400 hover:shadow-lg transition-all cursor-pointer">
-                        <img src={event.banner || "/event-banner.jpg"} alt={event.title} className="w-full h-36 object-cover" />
+                        <img
+                          src={event.banner?.trim() || '/hero-bg.jpg'}
+                          alt={event.title}
+                          onError={e => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = '/hero-bg.jpg';
+                          }}
+                          className="w-full h-36 object-cover"
+                        />
                         <CardHeader>
                           <div className="flex items-start justify-between mb-2">
                             <span
