@@ -13,6 +13,7 @@ import (
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -524,7 +525,15 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save result with totalScore
-	models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions))
+	if _, err := models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions)); err != nil {
+		if mongo.IsDuplicateKeyError(err) {
+			respondError(w, http.StatusConflict, "You have already attempted this quiz.")
+			return
+		}
+		slog.Error("Failed to save quiz result", "quizId", id, "teamId", teamID, "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to save quiz result")
+		return
+	}
 
 	// Update team's round score if quiz is linked to a round
 	if quiz.RoundNumber > 0 {
