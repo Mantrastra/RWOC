@@ -147,6 +147,14 @@ const Admins = () => {
     setOpenDropdown(null);
   };
 
+    // Close reset password modal and clear typed passwords
+  const closeResetPasswordModal = () => {
+    setResetPasswordModalOpen(false);
+    setResetPasswordData({
+      new_password: "",
+      confirm_password: "",
+    });
+  };
   // Create admin
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -226,7 +234,7 @@ const Admins = () => {
         password: resetPasswordData.new_password,
       });
       success("Password reset successfully");
-      setResetPasswordModalOpen(false);
+            closeResetPasswordModal();
     } catch (err) {
       showError(err.response?.data?.error || "Failed to reset password");
     } finally {
@@ -619,7 +627,7 @@ const Admins = () => {
       {/* Reset Password Modal */}
       <Modal
         isOpen={isResetPasswordModalOpen}
-        onClose={() => setResetPasswordModalOpen(false)}
+                onClose={closeResetPasswordModal}
         title="Reset Password"
       >
         <form onSubmit={handleResetPassword} className="space-y-4">
@@ -667,7 +675,7 @@ const Admins = () => {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setResetPasswordModalOpen(false)}
+              onClick={closeResetPasswordModal}
             >
               Cancel
             </Button>
