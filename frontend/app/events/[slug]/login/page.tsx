@@ -61,11 +61,12 @@ const LoginContent = ({ slug }) => {
 
   const handleSubmit = async e => {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
 
     try {
-      const result = await login(slug, { teamId, password });
+      const result = await login(slug, { teamId: teamId.trim(), password });
       if (result?.success) {
         router.replace(`/events/${slug}/dashboard`);
         return;

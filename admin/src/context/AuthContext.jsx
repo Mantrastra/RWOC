@@ -84,7 +84,6 @@ export const AuthProvider = ({ children }) => {
 
   // Login function
   const login = async (email, password) => {
-    setLoading(true);
     setError(null);
 
     try {
@@ -100,22 +99,13 @@ export const AuthProvider = ({ children }) => {
       // Store token FIRST in localStorage so axios interceptor can use it
       localStorage.setItem("token", newToken);
 
-      // Update state in a single batch-friendly way
-      // Keep loading true during state updates to prevent premature auth checks
       setToken(newToken);
       setAdmin(adminData);
-
-      // Use setTimeout to ensure state is propagated before setting loading false
-      // This prevents race conditions with ProtectedRoute auth checks
-      setTimeout(() => {
-        setLoading(false);
-      }, 50);
 
       return { success: true };
     } catch (err) {
       const message = getErrorMessage(err);
       setError(message);
-      setLoading(false);
       return { success: false, error: message };
     }
   };
