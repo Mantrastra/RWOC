@@ -784,6 +784,9 @@ func (h *IssueHandler) GetRound2Leaderboard(w http.ResponseWriter, r *http.Reque
 	limit := 50
 	if limitStr != "" {
 		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			if l > 500 {
+				l = 500
+			}
 			limit = l
 		}
 	}
@@ -904,9 +907,9 @@ func (h *IssueHandler) GetRound2Leaderboard(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Case 2: Issue/Points Rounds (Round 3)
-	// Use cached leaderboard for better performance
-	leaderboard, err := h.cacheService.GetCachedIssuesLeaderboard(ctx, eventID, limit)
+	// Case 2: Issue/Points Rounds
+	// Use cached leaderboard scoped by eventID, targetRound, and normalized limit
+	leaderboard, err := h.cacheService.GetCachedIssuesLeaderboardForRound(ctx, eventID, targetRound, limit)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to fetch leaderboard")
 		return
@@ -943,6 +946,10 @@ func (h *IssueHandler) ToggleLeaderboardPublish(w http.ResponseWriter, r *http.R
 	if err := models.UpdateEvent(r.Context(), eventID, bson.M{"leaderboardPublished": req.Published}); err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to update publishing status")
 		return
+	}
+
+	if h.cacheService != nil {
+		_ = h.cacheService.InvalidateLeaderboard(r.Context(), eventID)
 	}
 
 	respondSuccess(w, http.StatusOK, nil, "Leaderboard publishing status updated")
@@ -1012,6 +1019,10 @@ func (h *IssueHandler) QualifyTeamsFromQuiz(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if h.cacheService != nil {
+		_ = h.cacheService.InvalidateLeaderboard(r.Context(), eventID)
+	}
+
 	respondSuccess(w, http.StatusOK, map[string]interface{}{
 		"qualified": count,
 	}, "Teams qualified for Round 2")
@@ -1043,6 +1054,10 @@ func (h *IssueHandler) QualifyTeamsForRound3Handler(w http.ResponseWriter, r *ht
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to qualify teams")
 		return
+	}
+
+	if h.cacheService != nil {
+		_ = h.cacheService.InvalidateLeaderboard(r.Context(), eventID)
 	}
 
 	respondSuccess(w, http.StatusOK, map[string]interface{}{
@@ -1079,6 +1094,10 @@ func (h *IssueHandler) AdjustTeamPoints(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to adjust points")
 		return
+	}
+
+	if h.cacheService != nil {
+		_ = h.cacheService.InvalidateLeaderboard(ctx, eventID)
 	}
 
 	respondSuccess(w, http.StatusOK, nil, "Points adjusted")

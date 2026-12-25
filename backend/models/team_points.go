@@ -167,12 +167,16 @@ func AwardPoints(ctx context.Context, eventID, teamID, issueID, adminID primitiv
 		key := "rwoc:round3:" + eventID.Hex() + ":leaderboard"
 		config.RedisClient.ZIncrBy(ctx, key, float64(points), teamID.Hex())
 
-		// Invalidate cached leaderboard API responses
-		// Uses SCAN to find and delete all leaderboard cache keys for this event
+		// Invalidate cached leaderboard API responses across all rounds and limits
+		// Uses SCAN to find and batch-delete all leaderboard cache keys for this event
 		pattern := "lb:" + eventID.Hex() + ":*"
 		iter := config.RedisClient.Scan(ctx, 0, pattern, 100).Iterator()
+		var cacheKeys []string
 		for iter.Next(ctx) {
-			config.RedisClient.Del(ctx, iter.Val())
+			cacheKeys = append(cacheKeys, iter.Val())
+		}
+		if len(cacheKeys) > 0 {
+			config.RedisClient.Del(ctx, cacheKeys...)
 		}
 	}
 
