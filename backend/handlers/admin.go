@@ -375,17 +375,19 @@ func GetAuditLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pagination
+	// Pagination (1-based)
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if page < 1 {
 		page = 1
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit < 1 || limit > 100 {
+	if limit < 1 {
 		limit = 50
+	} else if limit > 100 {
+		limit = 100
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
 	logs, total, err := models.GetAuditLogs(ctx, page, limit)
@@ -393,13 +395,24 @@ func GetAuditLogs(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, 500, map[string]interface{}{"success": false, "error": "Failed to fetch audit logs"})
 		return
 	}
+	if logs == nil {
+		logs = []models.AuditLog{}
+	}
+
+	totalPages := 0
+	if total > 0 {
+		totalPages = int((total + int64(limit) - 1) / int64(limit))
+	}
 
 	respondJSON(w, 200, map[string]interface{}{
-		"success": true,
-		"data":    logs,
-		"total":   total,
-		"page":    page,
-		"limit":   limit,
+		"success":    true,
+		"data":       logs,
+		"total":      total,
+		"totalPages": totalPages,
+		"page":       page,
+		"limit":      limit,
+		"hasPrev":    page > 1,
+		"hasNext":    totalPages > 0 && page < totalPages,
 	})
 }
 

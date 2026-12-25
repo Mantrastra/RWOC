@@ -69,8 +69,17 @@ func LogAudit(adminID primitive.ObjectID, adminEmail string, action AuditAction,
 	}()
 }
 
-// GetAuditLogs retrieves audit logs with pagination
+// GetAuditLogs retrieves audit logs with deterministic pagination
 func GetAuditLogs(ctx context.Context, page, limit int) ([]AuditLog, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 50
+	} else if limit > 100 {
+		limit = 100
+	}
+
 	coll := config.GetCollection(GetAuditCollectionName())
 
 	// Get total count
@@ -79,12 +88,12 @@ func GetAuditLogs(ctx context.Context, page, limit int) ([]AuditLog, int64, erro
 		return nil, 0, err
 	}
 
-	// Get paginated results
-	skip := (page - 1) * limit
+	// Get paginated results with deterministic tie-breaker sort on _id
+	skip := int64(page-1) * int64(limit)
 	cursor, err := coll.Find(ctx, bson.M{},
 		options.Find().
-			SetSort(bson.D{{Key: "createdAt", Value: -1}}).
-			SetSkip(int64(skip)).
+			SetSort(bson.D{{Key: "createdAt", Value: -1}, {Key: "_id", Value: -1}}).
+			SetSkip(skip).
 			SetLimit(int64(limit)),
 	)
 	if err != nil {
@@ -95,6 +104,9 @@ func GetAuditLogs(ctx context.Context, page, limit int) ([]AuditLog, int64, erro
 	var logs []AuditLog
 	if err := cursor.All(ctx, &logs); err != nil {
 		return nil, 0, err
+	}
+	if logs == nil {
+		logs = []AuditLog{}
 	}
 
 	return logs, total, nil
@@ -110,7 +122,7 @@ func GetAuditLogsByResource(ctx context.Context, resource string, resourceID pri
 	}
 
 	cursor, err := coll.Find(ctx, filter,
-		options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(100),
+		options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}, {Key: "_id", Value: -1}}).SetLimit(100),
 	)
 	if err != nil {
 		return nil, err
@@ -120,6 +132,9 @@ func GetAuditLogsByResource(ctx context.Context, resource string, resourceID pri
 	var logs []AuditLog
 	if err := cursor.All(ctx, &logs); err != nil {
 		return nil, err
+	}
+	if logs == nil {
+		logs = []AuditLog{}
 	}
 	return logs, nil
 }
@@ -133,6 +148,9 @@ func EnsureAuditIndexes(ctx context.Context) error {
 		{
 			Keys:    bson.D{{Key: "createdAt", Value: 1}},
 			Options: options.Index().SetExpireAfterSeconds(432000), // 5 days
+		},
+		{
+			Keys: bson.D{{Key: "createdAt", Value: -1}, {Key: "_id", Value: -1}},
 		},
 		{
 			Keys: bson.D{{Key: "adminId", Value: 1}},
