@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -348,6 +349,10 @@ func (h *RoundHandler) PromoteTeam(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := session.WithTransaction(r.Context(), callback); err != nil {
+		if errors.Is(err, models.ErrTeamEliminated) {
+			respondError(w, http.StatusConflict, "Cannot promote an eliminated team")
+			return
+		}
 		respondError(w, http.StatusInternalServerError, "Failed to promote team: "+err.Error())
 		return
 	}

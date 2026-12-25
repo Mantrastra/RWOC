@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -157,13 +158,36 @@ func SetTeamRoundEliminated(ctx context.Context, eventID, teamID primitive.Objec
 	return err
 }
 
-// ManuallyPromoteTeam allows admin to manually promote a team
+// ErrTeamEliminated is returned when attempting to promote an eliminated team.
+var ErrTeamEliminated = errors.New("cannot promote an eliminated team")
+
+// ManuallyPromoteTeam allows admin to manually promote a non-eliminated team
 func ManuallyPromoteTeam(ctx context.Context, eventID, teamID, adminID primitive.ObjectID, roundNumber int, notes string) error {
 	coll := config.GetCollection(GetTeamRoundStatusCollectionName())
+
+	// Reject if team has been eliminated in this round or any earlier round
+	eliminatedCount, err := coll.CountDocuments(ctx, bson.M{
+		"eventId":     eventID,
+		"teamId":      teamID,
+		"roundNumber": bson.M{"$lte": roundNumber},
+		"status":      RoundStatusEliminated,
+	})
+	if err != nil {
+		return err
+	}
+	if eliminatedCount > 0 {
+		return ErrTeamEliminated
+	}
+
 	now := time.Now()
 
-	_, err := coll.UpdateOne(ctx,
-		bson.M{"eventId": eventID, "teamId": teamID, "roundNumber": roundNumber},
+	_, err = coll.UpdateOne(ctx,
+		bson.M{
+			"eventId":     eventID,
+			"teamId":      teamID,
+			"roundNumber": roundNumber,
+			"status":      bson.M{"$ne": RoundStatusEliminated},
+		},
 		bson.M{
 			"$set": bson.M{
 				"status":         RoundStatusQualified,
@@ -177,6 +201,9 @@ func ManuallyPromoteTeam(ctx context.Context, eventID, teamID, adminID primitive
 		},
 		options.Update().SetUpsert(true),
 	)
+	if mongo.IsDuplicateKeyError(err) {
+		return ErrTeamEliminated
+	}
 	return err
 }
 
