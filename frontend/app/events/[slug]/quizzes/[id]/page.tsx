@@ -4,9 +4,9 @@
 import { quizzesApi } from "@/lib/quizzes";
 import { useQuizSocketV2 } from "@/lib/useQuizSocketV2";
 import { motion } from "framer-motion";
-import { AlertCircle, CheckCircle, Clock, Loader2, Send, Wifi, WifiOff } from "lucide-react";
+import { AlertCircle, Award, CheckCircle, Clock, Loader2, Send, Trophy, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../components/ui/button";
 import {
   Card,
@@ -25,12 +25,29 @@ export default function QuizDetailPage({ params }) {
   const [success, setSuccess] = useState(null);
   const [answers, setAnswers] = useState({});
   const [timeLeft, setTimeLeft] = useState(null);
+  const [completionState, setCompletionState] = useState(null);
   const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
   const [liveAnswerResult, setLiveAnswerResult] = useState(null);
+
+  const answersRef = useRef(answers);
+  const quizRef = useRef(quiz);
+  const submitAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  useEffect(() => {
+    quizRef.current = quiz;
+  }, [quiz]);
 
   // Get team info for live quiz
   const team = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem("team") || "{}") : {};
   const teamId = team._id || team.id || "";
+
+  const handleSocketError = useCallback((err) => {
+    setError(err);
+  }, []);
 
   // WebSocket v2 hook for live quizzes
   const {
@@ -45,7 +62,7 @@ export default function QuizDetailPage({ params }) {
   } = useQuizSocketV2({
     quizId: quiz?.mode === "live" ? id : "",
     teamId: quiz?.mode === "live" ? teamId : "",
-    onError: (err) => setError(err),
+    onError: handleSocketError,
   });
 
   useEffect(() => {
@@ -55,31 +72,49 @@ export default function QuizDetailPage({ params }) {
       return;
     }
 
+    submitAttemptedRef.current = false;
+    setCompletionState(null);
+    setSuccess(null);
+    setError(null);
+
     const fetchQuiz = async () => {
       try {
         const response = await quizzesApi.getById(slug, id);
-        console.log("Quiz response:", response);
         const quizData = response.data?.data || response.data;
-        console.log("Quiz data received:", quizData);
-        console.log("Questions:", quizData?.questions);
         setQuiz(quizData);
+        quizRef.current = quizData;
 
         if (quizData?.mode !== "live") {
-          // Initialize answers for static quizzes
-          const initialAnswers = {};
-          quizData.questions?.forEach((q, idx) => {
-            initialAnswers[idx] = "";
-          });
-          setAnswers(initialAnswers);
+          setAnswers({});
+          answersRef.current = {};
 
-          // Set timer if available
-          if (quizData.timeLimit) {
-            setTimeLeft(quizData.timeLimit * 60);
+          // Compute initial countdown from timeLimit and/or endedAt
+          const limitSeconds =
+            quizData?.timeLimit && quizData.timeLimit > 0
+              ? quizData.timeLimit * 60
+              : null;
+          const endSeconds = quizData?.endedAt
+            ? Math.max(
+                0,
+                Math.floor(
+                  (new Date(quizData.endedAt).getTime() - Date.now()) / 1000
+                )
+              )
+            : null;
+
+          if (limitSeconds !== null && endSeconds !== null) {
+            setTimeLeft(Math.min(limitSeconds, endSeconds));
+          } else if (limitSeconds !== null) {
+            setTimeLeft(limitSeconds);
+          } else if (endSeconds !== null) {
+            setTimeLeft(endSeconds);
+          } else {
+            setTimeLeft(null);
           }
         }
       } catch (err) {
         console.error("Failed to fetch quiz:", err);
-        setError("Failed to load quiz");
+        setError(err.response?.data?.error || "Failed to load quiz");
       } finally {
         setLoading(false);
       }
@@ -88,14 +123,19 @@ export default function QuizDetailPage({ params }) {
     fetchQuiz();
   }, [slug, id]);
 
-  // Timer countdown (static quizzes)
+  const isTimerActive =
+    quiz?.mode !== "live" &&
+    timeLeft !== null &&
+    timeLeft > 0 &&
+    !completionState;
+
+  // Single countdown timer (static quizzes)
   useEffect(() => {
-    if (quiz?.mode === "live") return;
-    if (timeLeft === null || timeLeft <= 0) return;
+    if (!isTimerActive) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
-        if (prev <= 1) {
+        if (prev === null || prev <= 1) {
           return 0;
         }
         return prev - 1;
@@ -103,14 +143,7 @@ export default function QuizDetailPage({ params }) {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft]);
-  // Auto-submit when time runs out (static quizzes)
-  useEffect(() => {
-    if (quiz?.mode === "live") return;
-    if (timeLeft === 0 && !submitting && !success) {
-      handleSubmit();
-    }
-  }, [timeLeft, submitting, success]);
+  }, [isTimerActive]);
 
   // Reset selected option when question changes
   useEffect(() => {
@@ -120,56 +153,97 @@ export default function QuizDetailPage({ params }) {
     }
   }, [liveQuestion?.index]);
 
-  const handleAnswerChange = (questionIndex, value) => {
+  const handleAnswerChange = (questionIndex, optionIndex) => {
     setAnswers((prev) => ({
       ...prev,
-      [questionIndex]: value,
+      [questionIndex]: optionIndex,
     }));
   };
 
-  const handleSubmit = async () => {
-    setSubmitting(true);
-    setError(null);
+  const handleSubmit = useCallback(
+    async ({ expired = false } = {}) => {
+      if (submitAttemptedRef.current) return;
+      const activeQuiz = quizRef.current;
+      if (!activeQuiz?.questions) return;
 
-    try {
-      console.log("Current answers:", answers);
-      console.log("Quiz questions:", quiz?.questions);
+      submitAttemptedRef.current = true;
+      setSubmitting(true);
+      setError(null);
 
-      // Format answers as array of indices for backend
-      const formattedAnswers = quiz.questions.map((question, idx) => {
-        const selectedOption = answers[idx];
+      try {
+        const currentAnswers = answersRef.current;
+        const formattedAnswers = activeQuiz.questions.map((_, idx) => {
+          const selected = currentAnswers[idx];
+          return typeof selected === "number" && selected >= 0 ? selected : -1;
+        });
 
-        // Find the index of the selected option
-        const optionText =
-          typeof question.options[0] === "string"
-            ? question.options
-            : question.options.map((opt) =>
-              typeof opt === "string" ? opt : opt?.text,
-            );
+        const response = await quizzesApi.submit(slug, id, formattedAnswers);
+        const resultData = response.data?.data || response.data || {};
 
-        const answerIndex = optionText.indexOf(selectedOption);
-        console.log(
-          `Q${idx}: selected="${selectedOption}", index=${answerIndex}`,
+        setSuccess(
+          expired
+            ? "Time expired! Your quiz attempt has been submitted."
+            : "Quiz submitted successfully!"
         );
+        setCompletionState({
+          expired,
+          score: resultData.score,
+          total: resultData.total ?? activeQuiz.questions.length,
+          results: Array.isArray(resultData.results) ? resultData.results : null,
+          alreadySubmitted: false,
+        });
+      } catch (err) {
+        console.error("Submit error:", err);
+        const status = err.response?.status;
+        const message =
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Failed to submit quiz";
 
-        return answerIndex >= 0 ? answerIndex : -1;
-      });
+        if (status === 409) {
+          // Attempt was already recorded; finish cleanly into completion flow
+          setSuccess("Your quiz attempt has already been submitted.");
+          setCompletionState({
+            expired,
+            score: null,
+            total: activeQuiz.questions.length,
+            results: null,
+            alreadySubmitted: true,
+          });
+          return;
+        }
 
-      console.log("Formatted answers:", formattedAnswers);
+        if (expired) {
+          // Finish the attempt once on expiry even if backend rejects late submission
+          setCompletionState({
+            expired: true,
+            score: null,
+            total: activeQuiz.questions.length,
+            results: null,
+            alreadySubmitted: false,
+            submitError: message,
+          });
+          setError(message);
+          return;
+        }
 
-      await quizzesApi.submit(slug, id, formattedAnswers);
-      setSuccess("Quiz submitted successfully!");
+        // Allow manual retry on transient errors
+        submitAttemptedRef.current = false;
+        setError(message);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [slug, id]
+  );
 
-      setTimeout(() => {
-        window.location.href = `/events/${slug}/quizzes`;
-      }, 2000);
-    } catch (err) {
-      console.error("Submit error:", err);
-      setError(err.response?.data?.error || "Failed to submit quiz");
-    } finally {
-      setSubmitting(false);
+  // Auto-submit exactly once when static quiz timer expires
+  useEffect(() => {
+    if (quiz?.mode === "live") return;
+    if (timeLeft === 0 && !completionState && !submitAttemptedRef.current) {
+      handleSubmit({ expired: true });
     }
-  };
+  }, [quiz?.mode, timeLeft, completionState, handleSubmit]);
 
   const handleLiveSubmit = async () => {
     if (!liveQuestion) return;
@@ -186,24 +260,6 @@ export default function QuizDetailPage({ params }) {
       setError(err.message || "Failed to submit answer");
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
@@ -414,119 +470,172 @@ export default function QuizDetailPage({ params }) {
           )}
         </motion.div>
 
-        {/* Timer */}
-        {timeLeft !== null && timeLeft > 0 && (
+        {/* Completion Flow */}
+        {completionState ? (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="mb-6"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
           >
-            <Card className="border-cyan-500/20 bg-cyan-500/5">
-              <CardContent className="p-4 flex items-center gap-3">
-                <Clock className="w-5 h-5 text-cyan-400" />
-                <span className="text-white font-medium">
-                  Time Remaining: {formatTime(timeLeft)}
-                </span>
+            <Card className="border-cyan-500/20 bg-neutral-900/70">
+              <CardHeader className="text-center space-y-3">
+                <div className="mx-auto w-14 h-14 rounded-2xl bg-green-500/10 border border-green-500/20 flex items-center justify-center">
+                  <CheckCircle className="w-8 h-8 text-green-400" />
+                </div>
+                <CardTitle className="text-2xl text-white">
+                  {completionState.expired
+                    ? "Time Expired — Quiz Completed"
+                    : "Quiz Completed"}
+                </CardTitle>
+                <p className="text-neutral-400 text-sm">
+                  {completionState.submitError
+                    ? completionState.submitError
+                    : success || "Your quiz attempt has been recorded."}
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {completionState.score !== null && completionState.score !== undefined && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-center">
+                      <p className="text-xs uppercase tracking-wider text-neutral-400 mb-1">
+                        Total Score
+                      </p>
+                      <p className="text-3xl font-bold text-cyan-400">
+                        {completionState.score}
+                      </p>
+                    </div>
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-center">
+                      <p className="text-xs uppercase tracking-wider text-neutral-400 mb-1">
+                        Questions
+                      </p>
+                      <p className="text-3xl font-bold text-white flex items-center justify-center gap-2">
+                        <Award className="w-6 h-6 text-cyan-400" />
+                        {completionState.results
+                          ? `${completionState.results.filter((r) => r.isCorrect).length} / ${completionState.total}`
+                          : completionState.total}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                  <Link href={`/events/${slug}/quizzes`} className="flex-1">
+                    <Button variant="outline" className="w-full">
+                      Back to Quizzes
+                    </Button>
+                  </Link>
+                  <Link href={`/events/${slug}/leaderboard`} className="flex-1">
+                    <Button className="w-full">
+                      <Trophy className="w-4 h-4 mr-2" />
+                      View Leaderboard
+                    </Button>
+                  </Link>
+                </div>
               </CardContent>
             </Card>
           </motion.div>
-        )}
+        ) : (
+          <>
+            {/* Timer */}
+            {timeLeft !== null && timeLeft > 0 && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="mb-6"
+              >
+                <Card className="border-cyan-500/20 bg-cyan-500/5">
+                  <CardContent className="p-4 flex items-center gap-3">
+                    <Clock className="w-5 h-5 text-cyan-400" />
+                    <span className="text-white font-medium">
+                      Time Remaining: {formatTime(timeLeft)}
+                    </span>
+                  </CardContent>
+                </Card>
+              </motion.div>
+            )}
 
-        {/* Success Message */}
-        {success && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-6 p-4 rounded-xl bg-green-500/10 border border-green-500/20 flex items-center gap-3"
-          >
-            <CheckCircle className="w-5 h-5 text-green-400" />
-            <p className="text-green-400">{success}</p>
-          </motion.div>
-        )}
+            {/* Questions */}
+            <div className="space-y-6 mb-8">
+              {quiz?.questions?.map((question, idx) => (
+                <motion.div
+                  key={idx}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.05 }}
+                >
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-lg">
+                        {idx + 1}.{" "}
+                        {typeof question.questionText === "string"
+                          ? question.questionText
+                          : question.questionText?.text ||
+                          question.text?.text ||
+                          question.text ||
+                          "Question"}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {question.options?.map((option, optIdx) => {
+                          const optionText =
+                            typeof option === "string"
+                              ? option
+                              : option?.text || JSON.stringify(option);
+                          return (
+                            <label
+                              key={optIdx}
+                              className={`flex items-center gap-3 p-3 rounded-lg border transition-all cursor-pointer ${answers[idx] === optIdx
+                                ? "border-cyan-500 bg-cyan-500/10"
+                                : "border-neutral-700 hover:border-neutral-600"
+                                }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`question-${idx}`}
+                                value={optIdx}
+                                checked={answers[idx] === optIdx}
+                                onChange={() => handleAnswerChange(idx, optIdx)}
+                                className="text-cyan-500"
+                              />
+                              <span className="text-white">{optionText}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              ))}
+            </div>
 
-        {/* Questions */}
-        <div className="space-y-6 mb-8">
-          {quiz?.questions?.map((question, idx) => (
-            <motion.div
-              key={idx}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.05 }}
-            >
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg">
-                    {idx + 1}.{" "}
-                    {typeof question.questionText === "string"
-                      ? question.questionText
-                      : question.questionText?.text ||
-                      question.text?.text ||
-                      question.text ||
-                      "Question"}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {question.options?.map((option, optIdx) => {
-                      const optionText =
-                        typeof option === "string"
-                          ? option
-                          : option?.text || JSON.stringify(option);
-                      return (
-                        <label
-                          key={optIdx}
-                          className={`flex items-center gap-3 p-3 rounded-lg border transition-all cursor-pointer ${answers[idx] === optionText
-                            ? "border-cyan-500 bg-cyan-500/10"
-                            : "border-neutral-700 hover:border-neutral-600"
-                            }`}
-                        >
-                          <input
-                            type="radio"
-                            name={`question-${idx}`}
-                            value={optionText}
-                            checked={answers[idx] === optionText}
-                            onChange={(e) =>
-                              handleAnswerChange(idx, e.target.value)
-                            }
-                            className="text-cyan-500"
-                          />
-                          <span className="text-white">{optionText}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
+            {/* Submit Button */}
+            <div className="sticky bottom-4">
+              <Card className="border-cyan-500/20">
+                <CardContent className="p-4">
+                  {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
+                  <Button
+                    onClick={() => handleSubmit({ expired: false })}
+                    disabled={submitting || !!completionState}
+                    className="w-full"
+                    size="lg"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Submitting...
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4 mr-2" />
+                        Submit Quiz
+                      </>
+                    )}
+                  </Button>
                 </CardContent>
               </Card>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* Submit Button */}
-        <div className="sticky bottom-4">
-          <Card className="border-cyan-500/20">
-            <CardContent className="p-4">
-              {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
-              <Button
-                onClick={handleSubmit}
-                disabled={submitting || success}
-                className="w-full"
-                size="lg"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4 mr-2" />
-                    Submit Quiz
-                  </>
-                )}
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
