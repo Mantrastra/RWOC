@@ -244,8 +244,12 @@ func (h *QuizHandler) GetQuiz(w http.ResponseWriter, r *http.Request) {
 	// Check if admin (from context or header)
 	isAdmin := r.Context().Value("adminClaims") != nil
 
-	// For non-admins, check if quiz is within its scheduling window
+	// For non-admins, check status and scheduling window
 	if !isAdmin {
+		if quiz.Status == models.QuizStatusDraft {
+			respondError(w, http.StatusForbidden, "This quiz is not available yet.")
+			return
+		}
 		now := time.Now()
 		if quiz.ScheduledAt != nil && now.Before(*quiz.ScheduledAt) {
 			respondError(w, http.StatusForbidden, "This quiz is scheduled to start at "+quiz.ScheduledAt.Format(time.RFC1123))
@@ -279,9 +283,35 @@ func (h *QuizHandler) GetQuiz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// For static quizzes, return questions without correct answers in JSON
-	// (Note: In a real app, you'd prune correctOptionIndex here if needed)
-	respondSuccess(w, http.StatusOK, quiz, "")
+	// For static quizzes, strip correctOptionIndex so answers are never leaked
+	sanitizedQuestions := make([]map[string]interface{}, 0, len(quiz.Questions))
+	for _, q := range quiz.Questions {
+		sanitizedQuestions = append(sanitizedQuestions, map[string]interface{}{
+			"_id":            q.ID,
+			"questionText":   q.QuestionText,
+			"questionImage":  q.QuestionImage,
+			"options":        q.Options,
+			"timeLimit":      q.TimeLimit,
+			"points":         q.Points,
+			"negativePoints": q.NegativePoints,
+		})
+	}
+	respondSuccess(w, http.StatusOK, map[string]interface{}{
+		"_id":              quiz.ID,
+		"eventId":          quiz.EventID,
+		"roundNumber":      quiz.RoundNumber,
+		"category":         quiz.Category,
+		"title":            quiz.Title,
+		"description":      quiz.Description,
+		"mode":             quiz.Mode,
+		"status":           quiz.Status,
+		"scheduledAt":      quiz.ScheduledAt,
+		"endedAt":          quiz.EndedAt,
+		"resultsPublished": quiz.ResultsPublished,
+		"questions":        sanitizedQuestions,
+		"createdAt":        quiz.CreatedAt,
+		"updatedAt":        quiz.UpdatedAt,
+	}, "")
 }
 
 // GetQuizByCode finds a quiz by session code (for live quiz joining)
@@ -349,10 +379,20 @@ func (h *QuizHandler) UpdateQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var update bson.M
-	json.NewDecoder(r.Body).Decode(&update)
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if update == nil {
+		respondError(w, http.StatusBadRequest, "Request body cannot be empty")
+		return
+	}
 	update["updatedAt"] = time.Now()
 
-	// Don't allow changing mode or synced scheduling fields
+	// Don't allow changing immutable, mode, or synced scheduling fields
+	delete(update, "_id")
+	delete(update, "eventId")
+	delete(update, "createdAt")
 	delete(update, "mode")
 	delete(update, "scheduledAt")
 	delete(update, "endedAt")
@@ -524,11 +564,17 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save result with totalScore
-	models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions))
+	if _, err := models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions)); err != nil {
+		slog.Error("Failed to save static quiz result", "quizId", id, "teamId", teamID, "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to save quiz submission")
+		return
+	}
 
 	// Update team's round score if quiz is linked to a round
 	if quiz.RoundNumber > 0 {
-		models.UpdateTeamRoundScore(ctx, eventID, teamID, quiz.RoundNumber, float64(totalScore))
+		if err := models.UpdateTeamRoundScore(ctx, eventID, teamID, quiz.RoundNumber, float64(totalScore)); err != nil {
+			slog.Error("Failed to update team round score", "eventId", eventID, "quizId", id, "teamId", teamID, "error", err)
+		}
 	}
 
 	respondSuccess(w, http.StatusOK, map[string]interface{}{
@@ -546,12 +592,21 @@ func (h *QuizHandler) GetQuizResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
 	ctx := r.Context()
 
-	// Get quiz info
+	// Get quiz info (scoped to event)
 	quizColl := config.GetCollection(models.GetQuizCollectionName())
 	var quiz models.Quiz
-	quizColl.FindOne(ctx, bson.M{"_id": id}).Decode(&quiz)
+	if err := quizColl.FindOne(ctx, bson.M{"_id": id, "eventId": eventID}).Decode(&quiz); err != nil {
+		respondError(w, http.StatusNotFound, "Quiz not found")
+		return
+	}
 
 	if quiz.IsLive() {
 		// For live quizzes, use leaderboard format
@@ -593,10 +648,16 @@ func (h *QuizHandler) GetPublicQuizLeaderboard(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
 	ctx := r.Context()
 	coll := config.GetCollection(models.GetQuizCollectionName())
 	var quiz models.Quiz
-	if err := coll.FindOne(ctx, bson.M{"_id": id}).Decode(&quiz); err != nil {
+	if err := coll.FindOne(ctx, bson.M{"_id": id, "eventId": eventID}).Decode(&quiz); err != nil {
 		respondError(w, http.StatusNotFound, "Quiz not found")
 		return
 	}
@@ -637,8 +698,28 @@ func (h *QuizHandler) GetPublicQuizLeaderboard(w http.ResponseWriter, r *http.Re
 
 // UpdateQuizResultScore allows an admin to manually adjust a team's score
 func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Request) {
-	quizID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
-	teamID, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	quizID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
+	teamID, err := primitive.ObjectIDFromHex(chi.URLParam(r, "teamId"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid team ID")
+		return
+	}
+
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
+	var quiz models.Quiz
+	if err := config.GetCollection(models.GetQuizCollectionName()).FindOne(r.Context(), bson.M{"_id": quizID, "eventId": eventID}).Decode(&quiz); err != nil {
+		respondError(w, http.StatusNotFound, "Quiz not found")
+		return
+	}
 
 	var req struct {
 		TotalScore     int `json:"totalScore"`
@@ -659,7 +740,17 @@ func (h *QuizHandler) UpdateQuizResultScore(w http.ResponseWriter, r *http.Reque
 
 // ToggleQuizResultsPublish toggles the results visibility for a quiz
 func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Request) {
-	id, _ := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	id, err := primitive.ObjectIDFromHex(chi.URLParam(r, "id"))
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid quiz ID")
+		return
+	}
+
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
 
 	var req struct {
 		Published bool `json:"published"`
@@ -670,9 +761,13 @@ func (h *QuizHandler) ToggleQuizResultsPublish(w http.ResponseWriter, r *http.Re
 	}
 
 	coll := config.GetCollection(models.GetQuizCollectionName())
-	_, err := coll.UpdateOne(r.Context(), bson.M{"_id": id}, bson.M{"$set": bson.M{"resultsPublished": req.Published, "updatedAt": time.Now()}})
+	res, err := coll.UpdateOne(r.Context(), bson.M{"_id": id, "eventId": eventID}, bson.M{"$set": bson.M{"resultsPublished": req.Published, "updatedAt": time.Now()}})
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to toggle publishing")
+		return
+	}
+	if res.MatchedCount == 0 {
+		respondError(w, http.StatusNotFound, "Quiz not found")
 		return
 	}
 

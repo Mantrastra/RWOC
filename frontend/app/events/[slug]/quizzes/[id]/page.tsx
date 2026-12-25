@@ -6,7 +6,7 @@ import { useQuizSocketV2 } from "@/lib/useQuizSocketV2";
 import { motion } from "framer-motion";
 import { AlertCircle, CheckCircle, Clock, Loader2, Send, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../components/ui/button";
 import {
   Card,
@@ -27,10 +27,19 @@ export default function QuizDetailPage({ params }) {
   const [timeLeft, setTimeLeft] = useState(null);
   const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
   const [liveAnswerResult, setLiveAnswerResult] = useState(null);
+  const autoSubmittedRef = useRef(false);
 
-  // Get team info for live quiz
-  const team = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem("team") || "{}") : {};
-  const teamId = team._id || team.id || "";
+  // Get team info for live quiz safely
+  const getTeamId = () => {
+    if (typeof window === 'undefined') return "";
+    try {
+      const parsed = JSON.parse(localStorage.getItem("team") || "{}");
+      return parsed?._id || parsed?.id || "";
+    } catch {
+      return "";
+    }
+  };
+  const teamId = getTeamId();
 
   // WebSocket v2 hook for live quizzes
   const {
@@ -58,19 +67,17 @@ export default function QuizDetailPage({ params }) {
     const fetchQuiz = async () => {
       try {
         const response = await quizzesApi.getById(slug, id);
-        console.log("Quiz response:", response);
         const quizData = response.data?.data || response.data;
-        console.log("Quiz data received:", quizData);
-        console.log("Questions:", quizData?.questions);
         setQuiz(quizData);
 
         if (quizData?.mode !== "live") {
-          // Initialize answers for static quizzes
+          // Initialize answers by option index (-1 = unanswered)
           const initialAnswers = {};
-          quizData.questions?.forEach((q, idx) => {
-            initialAnswers[idx] = "";
+          quizData.questions?.forEach((_, idx) => {
+            initialAnswers[idx] = -1;
           });
           setAnswers(initialAnswers);
+          autoSubmittedRef.current = false;
 
           // Set timer if available
           if (quizData.timeLimit) {
@@ -103,59 +110,19 @@ export default function QuizDetailPage({ params }) {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft]);
-  // Auto-submit when time runs out (static quizzes)
-  useEffect(() => {
-    if (quiz?.mode === "live") return;
-    if (timeLeft === 0 && !submitting && !success) {
-      handleSubmit();
-    }
-  }, [timeLeft, submitting, success]);
+  }, [quiz?.mode, timeLeft !== null && timeLeft > 0]);
 
-  // Reset selected option when question changes
-  useEffect(() => {
-    if (liveQuestion) {
-      setSelectedOptionIndex(null);
-      setLiveAnswerResult(null);
-    }
-  }, [liveQuestion?.index]);
-
-  const handleAnswerChange = (questionIndex, value) => {
-    setAnswers((prev) => ({
-      ...prev,
-      [questionIndex]: value,
-    }));
-  };
-
-  const handleSubmit = async () => {
+  const handleSubmit = useCallback(async () => {
+    if (!quiz?.questions) return;
     setSubmitting(true);
     setError(null);
 
     try {
-      console.log("Current answers:", answers);
-      console.log("Quiz questions:", quiz?.questions);
-
-      // Format answers as array of indices for backend
-      const formattedAnswers = quiz.questions.map((question, idx) => {
-        const selectedOption = answers[idx];
-
-        // Find the index of the selected option
-        const optionText =
-          typeof question.options[0] === "string"
-            ? question.options
-            : question.options.map((opt) =>
-              typeof opt === "string" ? opt : opt?.text,
-            );
-
-        const answerIndex = optionText.indexOf(selectedOption);
-        console.log(
-          `Q${idx}: selected="${selectedOption}", index=${answerIndex}`,
-        );
-
-        return answerIndex >= 0 ? answerIndex : -1;
+      // Format answers as array of option indices for backend
+      const formattedAnswers = quiz.questions.map((_, idx) => {
+        const selectedIdx = answers[idx];
+        return typeof selectedIdx === "number" && selectedIdx >= 0 ? selectedIdx : -1;
       });
-
-      console.log("Formatted answers:", formattedAnswers);
 
       await quizzesApi.submit(slug, id, formattedAnswers);
       setSuccess("Quiz submitted successfully!");
@@ -169,6 +136,30 @@ export default function QuizDetailPage({ params }) {
     } finally {
       setSubmitting(false);
     }
+  }, [quiz, answers, slug, id]);
+
+  // Auto-submit once when time runs out (static quizzes)
+  useEffect(() => {
+    if (quiz?.mode === "live") return;
+    if (timeLeft === 0 && !submitting && !success && !autoSubmittedRef.current) {
+      autoSubmittedRef.current = true;
+      handleSubmit();
+    }
+  }, [quiz?.mode, timeLeft, submitting, success, handleSubmit]);
+
+  // Reset selected option when question changes
+  useEffect(() => {
+    if (liveQuestion) {
+      setSelectedOptionIndex(null);
+      setLiveAnswerResult(null);
+    }
+  }, [liveQuestion?.index]);
+
+  const handleAnswerChange = (questionIndex, optionIndex) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [questionIndex]: optionIndex,
+    }));
   };
 
   const handleLiveSubmit = async () => {
@@ -186,24 +177,6 @@ export default function QuizDetailPage({ params }) {
       setError(err.message || "Failed to submit answer");
     }
   };
-
-  // Timer countdown
-  useEffect(() => {
-    if (timeLeft === null || timeLeft <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Auto-submit when timer expires
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, answers, slug, id]); // Added dependencies
 
   const formatTime = (seconds) => {
     const mins = Math.floor(seconds / 60);
@@ -475,7 +448,7 @@ export default function QuizDetailPage({ params }) {
                       return (
                         <label
                           key={optIdx}
-                          className={`flex items-center gap-3 p-3 rounded-lg border transition-all cursor-pointer ${answers[idx] === optionText
+                          className={`flex items-center gap-3 p-3 rounded-lg border transition-all cursor-pointer ${answers[idx] === optIdx
                             ? "border-cyan-500 bg-cyan-500/10"
                             : "border-neutral-700 hover:border-neutral-600"
                             }`}
@@ -483,11 +456,9 @@ export default function QuizDetailPage({ params }) {
                           <input
                             type="radio"
                             name={`question-${idx}`}
-                            value={optionText}
-                            checked={answers[idx] === optionText}
-                            onChange={(e) =>
-                              handleAnswerChange(idx, e.target.value)
-                            }
+                            value={optIdx}
+                            checked={answers[idx] === optIdx}
+                            onChange={() => handleAnswerChange(idx, optIdx)}
                             className="text-cyan-500"
                           />
                           <span className="text-white">{optionText}</span>

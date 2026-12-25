@@ -1,10 +1,13 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"log"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/joho/godotenv"
 )
@@ -33,16 +36,20 @@ type Config struct {
 var AppConfig *Config
 
 // WebSocket runtime control
-var websocketEnabled = true
+var websocketEnabled atomic.Bool
+
+func init() {
+	websocketEnabled.Store(true)
+}
 
 // IsWebSocketEnabled returns whether WebSocket connections are allowed
 func IsWebSocketEnabled() bool {
-	return websocketEnabled
+	return websocketEnabled.Load()
 }
 
 // SetWebSocketEnabled enables or disables WebSocket connections
 func SetWebSocketEnabled(enabled bool) {
-	websocketEnabled = enabled
+	websocketEnabled.Store(enabled)
 }
 
 func Load() *Config {
@@ -52,9 +59,17 @@ func Load() *Config {
 	}
 
 	// Validate critical security configuration
-	jwtSecret := os.Getenv("JWT_SECRET")
+	jwtSecret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	if jwtSecret == "" || jwtSecret == "secret" {
-		log.Printf("[SECURITY] JWT_SECRET environment variable is weak or check failed")
+		if os.Getenv("GO_ENV") == "production" || os.Getenv("ENV") == "production" {
+			log.Fatal("[SECURITY] JWT_SECRET must be set to a strong value in production")
+		}
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			log.Fatal("[SECURITY] Failed to generate ephemeral JWT secret:", err)
+		}
+		jwtSecret = hex.EncodeToString(buf)
+		log.Printf("[SECURITY] JWT_SECRET missing or weak; generated ephemeral secret for this run")
 	}
 
 	corsOrigins := getEnv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:5173")
@@ -66,7 +81,7 @@ func Load() *Config {
 		Port:             getEnv("PORT", "5000"),
 		MongoURI:         os.Getenv("MONGO_URI"),
 		MongoDBName:      getEnv("MONGO_DB", "events"),
-		JWTSecret:        getEnv("JWT_SECRET", "secret"),
+		JWTSecret:        jwtSecret,
 		JWTAccessExpiry:  getIntEnv("JWT_ACCESS_EXPIRY", 60), // Default 60 minutes
 		RedisHost:        getEnv("REDIS_HOST", "localhost"),
 		RedisPort:        redisPort,

@@ -16,10 +16,6 @@ const api = axios.create({
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("token");
-    console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`, {
-      hasToken: !!token,
-      tokenPreview: token ? `${token.substring(0, 20)}...` : null,
-    });
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
