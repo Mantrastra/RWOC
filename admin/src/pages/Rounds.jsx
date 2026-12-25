@@ -129,7 +129,7 @@ const Rounds = () => {
       success("Team promoted successfully");
       fetchTeams();
       fetchRounds();
-    } catch (err) {
+    } catch {
       error("Failed to promote team");
     }
   };
@@ -144,7 +144,7 @@ const Rounds = () => {
       success("Team eliminated successfully");
       fetchTeams();
       fetchRounds();
-    } catch (err) {
+    } catch {
       error("Failed to eliminate team");
     }
   };
@@ -154,7 +154,7 @@ const Rounds = () => {
       await roundsApi.linkQuiz(selectedEvent.slug, roundNum, quizId);
       success("Quiz linked to round");
       fetchRounds();
-    } catch (err) {
+    } catch {
       error("Failed to link quiz");
     }
   };

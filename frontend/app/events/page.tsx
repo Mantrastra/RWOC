@@ -48,6 +48,36 @@ const formatDate = dateString => {
   });
 };
 
+const EventBanner = ({ banner, title }) => {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const src = typeof banner === 'string' ? banner.trim() : '';
+  const showFallback = !src || failedUrl === src;
+
+  if (showFallback) {
+    return (
+      <div
+        role="img"
+        aria-label={title ? `${title} banner unavailable` : 'Event banner unavailable'}
+        className="w-full h-36 flex flex-col items-center justify-center gap-2 px-4 text-center rounded-t-xl bg-gradient-to-br from-cyan-500/15 via-slate-100 to-indigo-500/15 dark:from-cyan-500/20 dark:via-neutral-900 dark:to-indigo-500/20 border-b border-neutral-200 dark:border-neutral-800"
+      >
+        <Calendar className="w-8 h-8 text-cyan-600 dark:text-cyan-400" />
+        <span className="text-sm font-medium text-neutral-700 dark:text-neutral-200 line-clamp-1">
+          {title || 'Event Banner'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={title}
+      className="w-full h-36 object-cover rounded-t-xl"
+      onError={() => setFailedUrl(src)}
+    />
+  );
+};
+
 export default function EventsPage() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -178,7 +208,7 @@ export default function EventsPage() {
                   >
                     <Link href={`/events/${event.slug}`}>
                       <Card className="group h-full hover:border-cyan-600 dark:hover:border-cyan-400 hover:shadow-lg transition-all cursor-pointer">
-                        <img src={event.banner || "/event-banner.jpg"} alt={event.title} className="w-full h-36 object-cover" />
+                        <EventBanner banner={event.banner} title={event.title} />
                         <CardHeader>
                           <div className="flex items-start justify-between mb-2">
                             <span

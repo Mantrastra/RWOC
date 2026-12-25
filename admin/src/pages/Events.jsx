@@ -39,7 +39,6 @@ const Events = () => {
   const {
     events,
     loading,
-    error,
     createEvent,
     updateEvent,
     deleteEvent,
@@ -67,15 +66,6 @@ const Events = () => {
     const d = new Date(date);
     const offset = d.getTimezoneOffset() * 60000;
     return new Date(d.getTime() - offset).toISOString().slice(0, 16);
-  };
-
-  const fetchEvents = async () => {
-    // This function was likely intended to be implemented to fetch events
-    // when the local loading state is used. For now, it's an empty placeholder.
-    // The actual event fetching logic is likely handled by useEvent's refreshEvents.
-    // If this function is meant to replace useEvent's loading, then the useEvent
-    // hook would need to be modified or this component would need to call refreshEvents
-    // and manage its own loading state.
   };
 
   // Form state
@@ -322,22 +312,6 @@ const Events = () => {
       showError(err.response?.data?.error || "Failed to copy event");
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  // Get status icon
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case "draft":
-        return <Clock className="h-4 w-4" />;
-      case "active":
-        return <Play className="h-4 w-4" />;
-      case "completed":
-        return <CheckCircle className="h-4 w-4" />;
-      case "archived":
-        return <Archive className="h-4 w-4" />;
-      default:
-        return null;
     }
   };
 

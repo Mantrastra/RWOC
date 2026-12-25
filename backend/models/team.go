@@ -121,6 +121,9 @@ func ValidateTeamToken(tokenString string) (*TeamClaims, error) {
 	secret := config.AppConfig.JWTSecret
 
 	token, err := jwt.ParseWithClaims(tokenString, &TeamClaims{}, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, jwt.ErrSignatureInvalid
+		}
 		return []byte(secret), nil
 	})
 
@@ -129,6 +132,9 @@ func ValidateTeamToken(tokenString string) (*TeamClaims, error) {
 	}
 
 	if claims, ok := token.Claims.(*TeamClaims); ok && token.Valid {
+		if claims.TeamID.IsZero() {
+			return nil, jwt.ErrTokenInvalidClaims
+		}
 		return claims, nil
 	}
 

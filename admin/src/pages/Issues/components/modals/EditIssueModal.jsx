@@ -12,7 +12,6 @@ const EditIssueModal = () => {
         modals,
         closeModal,
         formData,
-        selectedIssue,
         updateFormData,
         updateIssue,
         isSubmitting

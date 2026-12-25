@@ -13,6 +13,7 @@ import (
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
@@ -279,9 +280,35 @@ func (h *QuizHandler) GetQuiz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// For static quizzes, return questions without correct answers in JSON
-	// (Note: In a real app, you'd prune correctOptionIndex here if needed)
-	respondSuccess(w, http.StatusOK, quiz, "")
+	// For static quizzes, strip correctOptionIndex so answers are not exposed to participants
+	sanitizedQuestions := make([]map[string]interface{}, len(quiz.Questions))
+	for i, q := range quiz.Questions {
+		sanitizedQuestions[i] = map[string]interface{}{
+			"_id":            q.ID,
+			"questionText":   q.QuestionText,
+			"questionImage":  q.QuestionImage,
+			"options":        q.Options,
+			"timeLimit":      q.TimeLimit,
+			"points":         q.Points,
+			"negativePoints": q.NegativePoints,
+		}
+	}
+
+	respondSuccess(w, http.StatusOK, map[string]interface{}{
+		"_id":           quiz.ID,
+		"eventId":       quiz.EventID,
+		"roundNumber":   quiz.RoundNumber,
+		"title":         quiz.Title,
+		"description":   quiz.Description,
+		"questions":     sanitizedQuestions,
+		"mode":          quiz.Mode,
+		"status":        quiz.Status,
+		"scheduledAt":   quiz.ScheduledAt,
+		"endedAt":       quiz.EndedAt,
+		"questionCount": len(quiz.Questions),
+		"createdAt":     quiz.CreatedAt,
+		"updatedAt":     quiz.UpdatedAt,
+	}, "")
 }
 
 // GetQuizByCode finds a quiz by session code (for live quiz joining)
@@ -523,8 +550,16 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// Save result with totalScore
-	models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions))
+	// Save result atomically (relies on unique {quizId, teamId} index to prevent race duplicates)
+	if _, err := models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions)); err != nil {
+		if mongo.IsDuplicateKeyError(err) {
+			respondError(w, http.StatusConflict, "You have already attempted this quiz.")
+			return
+		}
+		slog.Error("Failed to save quiz result", "quizId", id, "teamId", teamID, "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to save quiz submission")
+		return
+	}
 
 	// Update team's round score if quiz is linked to a round
 	if quiz.RoundNumber > 0 {

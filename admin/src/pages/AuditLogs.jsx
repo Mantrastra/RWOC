@@ -19,7 +19,6 @@ import {
   LogOut,
   Settings,
 } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { Button } from "../components/ui/button";
 import Modal from "../components/common/Modal";
@@ -31,7 +30,6 @@ import EmptyState from "../components/common/EmptyState";
 import { adminApi } from "../api/admin";
 
 const AuditLogs = () => {
-  const { isSuperAdmin } = useAuth();
   const { error: showError } = useToast();
 
   const [logs, setLogs] = useState([]);

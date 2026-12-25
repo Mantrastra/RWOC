@@ -71,12 +71,14 @@ type AnswerResult struct {
 // Team join request
 type TeamJoinRequest struct {
 	QuizID string `json:"quizId"`
-	TeamID string `json:"teamId"`
+	TeamID string `json:"teamId,omitempty"`
+	Token  string `json:"token"`
 }
 
 // Admin join request
 type AdminJoinRequest struct {
 	QuizID string `json:"quizId"`
+	Token  string `json:"token"`
 }
 
 // Pub/Sub event wrapper for cross-instance broadcasting
