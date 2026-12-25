@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -120,6 +122,40 @@ func (h *EventHandler) GetEventBySlugHandler(w http.ResponseWriter, r *http.Requ
 	respondSuccess(w, http.StatusOK, event, "")
 }
 
+var eventDateLayouts = []string{
+	time.RFC3339Nano,
+	time.RFC3339,
+	"2006-01-02T15:04:05",
+	"2006-01-02T15:04",
+	"2006-01-02",
+}
+
+// parseEventDateValue converts an incoming JSON date value into time.Time (or nil for empty/null)
+// so MongoDB never stores a raw string in a *time.Time field.
+func parseEventDateValue(val interface{}) (interface{}, error) {
+	if val == nil {
+		return nil, nil
+	}
+
+	str, ok := val.(string)
+	if !ok {
+		return nil, fmt.Errorf("expected ISO date string or null")
+	}
+
+	str = strings.TrimSpace(str)
+	if str == "" {
+		return nil, nil
+	}
+
+	for _, layout := range eventDateLayouts {
+		if parsed, err := time.Parse(layout, str); err == nil {
+			return parsed, nil
+		}
+	}
+
+	return nil, fmt.Errorf("invalid date format %q", str)
+}
+
 // UpdateEventHandler updates an event
 func (h *EventHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Request) {
 	idStr := chi.URLParam(r, "id")
@@ -148,14 +184,34 @@ func (h *EventHandler) UpdateEventHandler(w http.ResponseWriter, r *http.Request
 	delete(filteredUpdate, "_id")
 	delete(filteredUpdate, "createdAt")
 
-	// Parse date fields from ISO/datetime strings to time.Time so MongoDB stores BSON Dates
+	// Parse top-level date fields from ISO/datetime strings to time.Time so MongoDB stores BSON Dates
 	for _, dateField := range []string{"registrationStart", "registrationEnd", "eventStart", "eventEnd"} {
 		if val, ok := filteredUpdate[dateField]; ok {
-			if str, isStr := val.(string); isStr && str != "" {
-				for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-					if parsed, err := time.Parse(layout, str); err == nil {
-						filteredUpdate[dateField] = parsed
-						break
+			parsed, err := parseEventDateValue(val)
+			if err != nil {
+				respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid %s: %v", dateField, err))
+				return
+			}
+			filteredUpdate[dateField] = parsed
+		}
+	}
+
+	// Parse nested round date fields (startDate, endDate) when rounds are included in the update
+	if roundsVal, ok := filteredUpdate["rounds"]; ok && roundsVal != nil {
+		if roundsSlice, isSlice := roundsVal.([]interface{}); isSlice {
+			for i, item := range roundsSlice {
+				roundMap, isMap := item.(map[string]interface{})
+				if !isMap {
+					continue
+				}
+				for _, dateField := range []string{"startDate", "endDate"} {
+					if val, exists := roundMap[dateField]; exists {
+						parsed, err := parseEventDateValue(val)
+						if err != nil {
+							respondError(w, http.StatusBadRequest, fmt.Sprintf("Invalid rounds[%d].%s: %v", i, dateField, err))
+							return
+						}
+						roundMap[dateField] = parsed
 					}
 				}
 			}
