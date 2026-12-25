@@ -1,5 +1,5 @@
 # Reso_woc_Quiz_backend
 
-To start use :
+To start use 
 
 `npm start`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -106,6 +107,15 @@ func (h *IssueHandler) GetIssues(w http.ResponseWriter, r *http.Request) {
 
 // GetIssue returns a single issue by ID
 func (h *IssueHandler) GetIssue(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondJSON(w, http.StatusBadRequest, map[string]interface{}{
+			"success": false,
+			"error":   "Event context not found",
+		})
+		return
+	}
+
 	idStr := chi.URLParam(r, "id")
 	id, err := primitive.ObjectIDFromHex(idStr)
 	if err != nil {
@@ -117,7 +127,7 @@ func (h *IssueHandler) GetIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	issue, err := models.GetIssue(r.Context(), id)
-	if err != nil {
+	if err != nil || issue.EventID != eventID {
 		respondJSON(w, http.StatusNotFound, map[string]interface{}{
 			"success": false,
 			"error":   "Issue not found",
@@ -185,6 +195,7 @@ func (h *IssueHandler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 
 	// Remove fields that shouldn't be updated directly
 	delete(update, "_id")
+	delete(update, "eventId")
 	delete(update, "assignedTeams")
 	delete(update, "createdAt")
 
@@ -572,7 +583,11 @@ func (h *IssueHandler) ReviewIssuePR(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	// Get admin ID from context
-	adminClaims := ctx.Value("adminClaims").(*models.AdminClaims)
+	adminClaims, ok := ctx.Value("adminClaims").(*models.AdminClaims)
+	if !ok || adminClaims == nil {
+		respondError(w, http.StatusUnauthorized, "Admin authentication required")
+		return
+	}
 
 	// Verify issue belongs to this event
 	issue, _ := models.GetIssue(ctx, issueID)
@@ -605,7 +620,11 @@ func (h *IssueHandler) ReviewIssuePR(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	models.AwardPoints(ctx, eventID, teamID, issueID, adminClaims.AdminID, points, reason, req.Notes)
+	if err := models.AwardPoints(ctx, eventID, teamID, issueID, adminClaims.AdminID, points, reason, req.Notes); err != nil {
+		slog.Error("Failed to award points after PR review", "eventId", eventID, "issueId", issueID, "teamId", teamID, "error", err)
+		respondError(w, http.StatusInternalServerError, "PR reviewed, but failed to update team points")
+		return
+	}
 
 	respondSuccess(w, http.StatusOK, map[string]interface{}{
 		"pointsAwarded": points,
@@ -697,6 +716,12 @@ func (h *IssueHandler) GetTeamIssues(w http.ResponseWriter, r *http.Request) {
 
 // EliminateTeamFromIssue force-removes a team from an issue
 func (h *IssueHandler) EliminateTeamFromIssue(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
 	issueIDStr := chi.URLParam(r, "id")
 	issueID, err := primitive.ObjectIDFromHex(issueIDStr)
 	if err != nil {
@@ -715,6 +740,12 @@ func (h *IssueHandler) EliminateTeamFromIssue(w http.ResponseWriter, r *http.Req
 	teamID, err := primitive.ObjectIDFromHex(req.TeamID)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid teamId")
+		return
+	}
+
+	issue, err := models.GetIssue(r.Context(), issueID)
+	if err != nil || issue == nil || issue.EventID != eventID {
+		respondError(w, http.StatusNotFound, "Issue not found in this event")
 		return
 	}
 
@@ -728,6 +759,12 @@ func (h *IssueHandler) EliminateTeamFromIssue(w http.ResponseWriter, r *http.Req
 
 // AdminAssignTeam force-assigns a team to an issue (admin override)
 func (h *IssueHandler) AdminAssignTeam(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
 	issueIDStr := chi.URLParam(r, "id")
 	issueID, err := primitive.ObjectIDFromHex(issueIDStr)
 	if err != nil {
@@ -749,10 +786,10 @@ func (h *IssueHandler) AdminAssignTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify issue exists
-	issue, _ := models.GetIssue(r.Context(), issueID)
-	if issue == nil {
-		respondError(w, http.StatusNotFound, "Issue not found")
+	// Verify issue exists and belongs to this event
+	issue, err := models.GetIssue(r.Context(), issueID)
+	if err != nil || issue == nil || issue.EventID != eventID {
+		respondError(w, http.StatusNotFound, "Issue not found in this event")
 		return
 	}
 
@@ -991,12 +1028,17 @@ func (h *IssueHandler) QualifyTeamsFromQuiz(w http.ResponseWriter, r *http.Reque
 		Limit  int    `json:"limit"`
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
 		respondError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
 
-	quizID, err := primitive.ObjectIDFromHex(req.QuizID)
+	quizIDStr := chi.URLParam(r, "id")
+	if quizIDStr == "" {
+		quizIDStr = req.QuizID
+	}
+
+	quizID, err := primitive.ObjectIDFromHex(quizIDStr)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid quizId")
 		return
@@ -1070,12 +1112,20 @@ func (h *IssueHandler) AdjustTeamPoints(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	teamID, _ := primitive.ObjectIDFromHex(req.TeamID)
+	teamID, err := primitive.ObjectIDFromHex(req.TeamID)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid teamId")
+		return
+	}
 
 	ctx := r.Context()
-	adminClaims := ctx.Value("adminClaims").(*models.AdminClaims)
+	adminClaims, ok := ctx.Value("adminClaims").(*models.AdminClaims)
+	if !ok || adminClaims == nil {
+		respondError(w, http.StatusUnauthorized, "Admin authentication required")
+		return
+	}
 
-	err := models.AwardPoints(ctx, eventID, teamID, primitive.NilObjectID, adminClaims.AdminID, req.Points, models.PointReasonAdjustment, req.Notes)
+	err = models.AwardPoints(ctx, eventID, teamID, primitive.NilObjectID, adminClaims.AdminID, req.Points, models.PointReasonAdjustment, req.Notes)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "Failed to adjust points")
 		return
@@ -1094,7 +1144,11 @@ func (h *IssueHandler) CheckRound2Access(w http.ResponseWriter, r *http.Request)
 	}
 
 	teamIDStr := r.URL.Query().Get("teamId")
-	teamID, _ := primitive.ObjectIDFromHex(teamIDStr)
+	teamID, err := primitive.ObjectIDFromHex(teamIDStr)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, "Invalid teamId")
+		return
+	}
 
 	qualified := models.IsTeamQualifiedForRound2(r.Context(), eventID, teamID)
 

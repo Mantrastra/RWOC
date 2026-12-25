@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -44,25 +45,18 @@ func AdminAuth(next http.Handler) http.Handler {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
 			tokenString := strings.TrimPrefix(authHeader, "Bearer ")
-			// Debug: Log token validation attempt
-			if len(tokenString) > 20 {
-				println("Auth middleware: Validating token:", tokenString[:20]+"...")
-			}
 			claims, err := models.ValidateAdminToken(tokenString)
 			if err == nil {
-				println("Auth middleware: Token valid for admin:", claims.Email)
 				// Valid JWT - store claims in context using plain string key
 				ctx := context.WithValue(r.Context(), "adminClaims", claims)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 			// Invalid JWT token
-			println("Auth middleware: Token validation failed:", err.Error())
 			respondUnauthorized(w, "Invalid or expired token")
 			return
 		}
 
-		println("Auth middleware: No Bearer token in Authorization header")
 		respondUnauthorized(w, "Not authorized as admin")
 	})
 }
@@ -72,8 +66,7 @@ func RequireSuperAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claims, ok := r.Context().Value("adminClaims").(*models.AdminClaims)
 		if !ok {
-			// Legacy auth doesn't have claims - treat as super_admin for backward compatibility
-			next.ServeHTTP(w, r)
+			respondForbidden(w, "Super admin access required")
 			return
 		}
 
@@ -212,12 +205,18 @@ func RequireAdminOrQualifiedTeam(roundNumber int) func(http.Handler) http.Handle
 
 func respondUnauthorized(w http.ResponseWriter, message string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	w.Write([]byte(`{"success":false,"error":"` + message + `"}`))
+	w.WriteHeader(http.StatusUnauthorized)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": false,
+		"error":   message,
+	})
 }
 
 func respondForbidden(w http.ResponseWriter, message string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	w.Write([]byte(`{"success":false,"error":"` + message + `"}`))
+	w.WriteHeader(http.StatusForbidden)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": false,
+		"error":   message,
+	})
 }

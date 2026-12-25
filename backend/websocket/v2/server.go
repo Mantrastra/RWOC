@@ -3,6 +3,7 @@ package v2
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -13,9 +14,20 @@ var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	CheckOrigin: func(r *http.Request) bool {
-		// Allow all origins in development
-		// TODO: Restrict in production
-		return true
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin == "" {
+			return true
+		}
+		if config.AppConfig == nil {
+			return false
+		}
+		for _, allowed := range config.AppConfig.CORSOrigins {
+			if strings.TrimSpace(allowed) == "*" || strings.TrimSpace(allowed) == origin {
+				return true
+			}
+		}
+		slog.Warn("[WS v2] Rejected connection from disallowed origin", "origin", origin)
+		return false
 	},
 }
 

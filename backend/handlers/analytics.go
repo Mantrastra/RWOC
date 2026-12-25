@@ -1,21 +1,37 @@
 package handlers
 
 import (
-	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/vknow360/Rwoc_Backend/config"
+	"github.com/vknow360/Rwoc_Backend/middleware"
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
+func toInt(v interface{}) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int32:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case float64:
+		return int(n), true
+	default:
+		return 0, false
+	}
+}
+
 // GetAnalyticsOverview returns high-level dashboard stats
 func GetAnalyticsOverview(w http.ResponseWriter, r *http.Request) {
-	ctx := context.Background()
+	ctx := r.Context()
 	teamsColl := config.GetCollection("teams")
 	quizzesColl := config.GetCollection(models.GetQuizCollectionName())
 	resultsColl := config.GetCollection(models.GetResultCollectionName())
@@ -29,10 +45,11 @@ func GetAnalyticsOverview(w http.ResponseWriter, r *http.Request) {
 	liveQuizzes, _ := quizzesColl.CountDocuments(ctx, bson.M{"mode": models.QuizModeLive})
 
 	// 3. Result Stats (Global Average)
+	scoreExpr := bson.D{{Key: "$ifNull", Value: bson.A{"$totalScore", "$score"}}}
 	pipeline := mongo.Pipeline{
 		{{Key: "$group", Value: bson.D{
 			{Key: "_id", Value: nil},
-			{Key: "avgScore", Value: bson.D{{Key: "$avg", Value: "$score"}}},
+			{Key: "avgScore", Value: bson.D{{Key: "$avg", Value: scoreExpr}}},
 			{Key: "totalSubmissions", Value: bson.D{{Key: "$sum", Value: 1}}},
 		}}},
 	}
@@ -41,7 +58,13 @@ func GetAnalyticsOverview(w http.ResponseWriter, r *http.Request) {
 		AvgScore         float64 `bson:"avgScore"`
 		TotalSubmissions int64   `bson:"totalSubmissions"`
 	}
-	if err == nil && cursor.Next(ctx) {
+	if err != nil {
+		slog.Error("Failed to aggregate analytics overview", "error", err)
+		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": "Failed to fetch analytics"})
+		return
+	}
+	defer cursor.Close(ctx)
+	if cursor.Next(ctx) {
 		cursor.Decode(&avgResult)
 	}
 
@@ -68,30 +91,43 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := context.Background()
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "error": "Event context not found"})
+		return
+	}
+
+	ctx := r.Context()
 	quizColl := config.GetCollection(models.GetQuizCollectionName())
 	resultsColl := config.GetCollection(models.GetResultCollectionName())
 
-	// Get Quiz Details
+	// Get Quiz Details (scoped to event)
 	var quiz models.Quiz
-	if err := quizColl.FindOne(ctx, bson.M{"_id": quizID}).Decode(&quiz); err != nil {
+	if err := quizColl.FindOne(ctx, bson.M{"_id": quizID, "eventId": eventID}).Decode(&quiz); err != nil {
 		respondJSON(w, 404, map[string]interface{}{"success": false, "error": "Quiz not found"})
 		return
 	}
 
 	// Aggregation for Score Stats
+	scoreExpr := bson.D{{Key: "$ifNull", Value: bson.A{"$totalScore", "$score"}}}
 	pipeline := mongo.Pipeline{
 		{{Key: "$match", Value: bson.M{"quizId": quizID}}},
 		{{Key: "$group", Value: bson.D{
 			{Key: "_id", Value: nil},
-			{Key: "avgScore", Value: bson.D{{Key: "$avg", Value: "$score"}}},
-			{Key: "minScore", Value: bson.D{{Key: "$min", Value: "$score"}}},
-			{Key: "maxScore", Value: bson.D{{Key: "$max", Value: "$score"}}},
+			{Key: "avgScore", Value: bson.D{{Key: "$avg", Value: scoreExpr}}},
+			{Key: "minScore", Value: bson.D{{Key: "$min", Value: scoreExpr}}},
+			{Key: "maxScore", Value: bson.D{{Key: "$max", Value: scoreExpr}}},
 			{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
 		}}},
 	}
 
-	statsCursor, _ := resultsColl.Aggregate(ctx, pipeline)
+	statsCursor, err := resultsColl.Aggregate(ctx, pipeline)
+	if err != nil {
+		slog.Error("Failed to aggregate quiz stats", "quizId", quizID, "error", err)
+		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": "Failed to fetch quiz stats"})
+		return
+	}
+	defer statsCursor.Close(ctx)
 	var stats struct {
 		AvgScore float64 `bson:"avgScore"`
 		MinScore int     `bson:"minScore"`
@@ -116,32 +152,43 @@ func GetQuizAnalytics(w http.ResponseWriter, r *http.Request) {
 		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
 	}
 
-	qCursor, _ := resultsColl.Aggregate(ctx, questionPipeline)
+	qCursor, err := resultsColl.Aggregate(ctx, questionPipeline)
+	if err != nil {
+		slog.Error("Failed to aggregate question stats", "quizId", quizID, "error", err)
+		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": "Failed to fetch question stats"})
+		return
+	}
+	defer qCursor.Close(ctx)
 	var questionStats []bson.M
-	qCursor.All(ctx, &questionStats)
+	if err := qCursor.All(ctx, &questionStats); err != nil {
+		slog.Error("Failed to decode question stats", "quizId", quizID, "error", err)
+		respondJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "error": "Failed to decode question stats"})
+		return
+	}
 
 	// Map aggregated data back to question text
 	var questionsAnalysis []map[string]interface{}
 	for _, qs := range questionStats {
-		idx := int(qs["_id"].(int32))
-		if idx >= 0 && idx < len(quiz.Questions) {
-			q := quiz.Questions[idx]
-			correct := qs["correctCount"].(int32)
-			total := qs["totalAttempts"].(int32)
-			percentage := 0.0
-			if total > 0 {
-				percentage = float64(correct) / float64(total) * 100
-			}
-
-			questionsAnalysis = append(questionsAnalysis, map[string]interface{}{
-				"questionIndex": idx,
-				"text":          q.QuestionText,
-				"correctCount":  correct,
-				"totalAttempts": total,
-				"accuracy":      percentage,
-				"avgTime":       qs["avgTime"],
-			})
+		idx, ok := toInt(qs["_id"])
+		if !ok || idx < 0 || idx >= len(quiz.Questions) {
+			continue
 		}
+		q := quiz.Questions[idx]
+		correct, _ := toInt(qs["correctCount"])
+		total, _ := toInt(qs["totalAttempts"])
+		percentage := 0.0
+		if total > 0 {
+			percentage = float64(correct) / float64(total) * 100
+		}
+
+		questionsAnalysis = append(questionsAnalysis, map[string]interface{}{
+			"questionIndex": idx,
+			"text":          q.QuestionText,
+			"correctCount":  correct,
+			"totalAttempts": total,
+			"accuracy":      percentage,
+			"avgTime":       qs["avgTime"],
+		})
 	}
 
 	respondJSON(w, 200, map[string]interface{}{

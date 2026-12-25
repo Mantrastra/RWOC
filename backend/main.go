@@ -101,7 +101,7 @@ func main() {
 		r.Route("/api/admin", func(r chi.Router) {
 			r.Post("/login", handlers.LoginAdmin)
 			r.Group(func(r chi.Router) {
-				r.Use(middleware.OptionalAdminAuth)
+				r.Use(middleware.AdminAuth)
 				r.Get("/me", handlers.GetCurrentAdmin)
 				r.Put("/me", handlers.UpdateCurrentAdmin)
 				r.Get("/audit", handlers.GetAuditLogs)
@@ -138,7 +138,7 @@ func main() {
 			})
 		})
 
-		r.Post("/api/upload", handlers.UploadImage)
+		r.With(httprate.LimitByIP(10, 1*time.Minute)).Post("/api/upload", handlers.UploadImage)
 
 		// Swagger UI
 		r.Get("/docs/swagger", http.RedirectHandler("/docs/swagger/", http.StatusMovedPermanently).ServeHTTP)
@@ -228,7 +228,7 @@ func main() {
 			})
 
 			// Round 2 Leaderboard & Points
-			r.Get("/leaderboard", issueHandler.GetRound2Leaderboard)
+			r.With(middleware.OptionalAdminAuth).Get("/leaderboard", issueHandler.GetRound2Leaderboard)
 			r.With(middleware.AdminAuth).Put("/leaderboard/publish", issueHandler.ToggleLeaderboardPublish)
 			r.With(middleware.AdminAuth).Post("/adjust-points", issueHandler.AdjustTeamPoints)
 
@@ -262,9 +262,9 @@ func main() {
 			// Quizzes
 			r.Route("/quiz", func(r chi.Router) {
 				r.With(middleware.OptionalAdminAuth).Get("/", quizHandler.GetQuizList)
-				r.Get("/{id}", quizHandler.GetQuiz)
+				r.With(middleware.OptionalAdminAuth).Get("/{id}", quizHandler.GetQuiz)
 				r.Get("/join/{code}", quizHandler.GetQuizByCode)
-				r.Get("/{id}/leaderboard", quizHandler.GetPublicQuizLeaderboard)
+				r.With(middleware.OptionalAdminAuth).Get("/{id}/leaderboard", quizHandler.GetPublicQuizLeaderboard)
 
 				// Participant actions
 				r.With(middleware.TeamAuth).Post("/{id}/submit", quizHandler.SubmitQuiz)
