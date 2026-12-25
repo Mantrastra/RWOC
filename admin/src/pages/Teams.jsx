@@ -1,4 +1,4 @@
-import { ChevronRight, Users, Edit2, Trash2, Copy, KeyRound } from "lucide-react";
+import { ChevronRight, Users, Edit2, Trash2, Copy, KeyRound, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { IconBox, OutlineButton } from "../components/ui/aceternity";
@@ -7,6 +7,7 @@ import { useEvent } from "../context/EventContext";
 import { useToast } from "../context/ToastContext";
 import Modal from "../components/common/Modal";
 import ConfirmDialog from "../components/common/ConfirmDialog";
+import EmptyState from "../components/common/EmptyState";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { eventsApi } from "../api/events";
@@ -17,6 +18,7 @@ const Teams = () => {
   const { success, error: showError } = useToast();
   const [teams, setTeams] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState("");
 
   // Edit/Delete state
   const [selectedTeam, setSelectedTeam] = useState(null);
@@ -222,6 +224,21 @@ const Teams = () => {
     }
   };
 
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+  const filteredTeams = normalizedSearch
+    ? teams.filter((team) =>
+        [
+          team.teamName,
+          team.teamId,
+          team.collegeName,
+          team.teamLeader?.name,
+          team.teamLeader?.email,
+        ].some((field) =>
+          String(field || "").toLowerCase().includes(normalizedSearch)
+        )
+      )
+    : teams;
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-20">
@@ -268,6 +285,18 @@ const Teams = () => {
         </div>
       </div>
 
+      {/* Search */}
+      <div className="relative max-w-md">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <input
+          type="text"
+          placeholder="Search by team name, ID, college, or leader..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className="w-full pl-10 pr-4 py-2 sm:py-2.5 bg-secondary/50 border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)] transition-all text-sm"
+        />
+      </div>
+
       {/* Teams Grid - Card Layout like Events */}
       {teams.length === 0 ? (
         <EmptyState
@@ -279,9 +308,19 @@ const Teams = () => {
             onClick: handleOpenCopyModal,
           }}
         />
+      ) : filteredTeams.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title="No matching teams"
+          description={`No teams match "${searchTerm.trim()}".`}
+          action={{
+            label: "Clear Search",
+            onClick: () => setSearchTerm(""),
+          }}
+        />
       ) : (
         <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
-          {teams.map((team) => (
+          {filteredTeams.map((team) => (
             <div
               key={team._id}
               className="bg-card border rounded-xl p-4 sm:p-5 transition-all hover:shadow-lg cursor-pointer group"

@@ -160,9 +160,9 @@ const Rounds = () => {
   };
 
   const filteredTeams = teams.filter((t) => {
-    const name = t.team?.teamName?.toLowerCase() || "";
-    const id = t.team?.teamId?.toLowerCase() || "";
-    const search = searchTerm.toLowerCase();
+    const name = String(t.team?.teamName || "").toLowerCase();
+    const id = String(t.team?.teamId || "").toLowerCase();
+    const search = searchTerm.trim().toLowerCase();
     return name.includes(search) || id.includes(search);
   });
 
@@ -335,7 +335,7 @@ const Rounds = () => {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
                   type="text"
-                  placeholder="Search teams..."
+                  placeholder="Search by team name or ID..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-9 pr-4 py-2 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-accent md:w-64"
