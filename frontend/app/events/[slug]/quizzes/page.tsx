@@ -54,15 +54,25 @@ export default function QuizzesPage({ params }) {
       return;
     }
 
+    let ignore = false;
+
+    // Clear the previous data
+    setLoading(true);
+    setEvent(null);
+    setTeamCurrentRound(1);
+    setQuizzes([]);
+
     const fetchData = async () => {
       try {
         const eventRes = await eventsApi.getBySlug(slug);
+        if (ignore) return;
         const eventData = eventRes.data?.data || eventRes.data;
         setEvent(eventData);
 
         // Fetch team status
         try {
           const dashRes = await teamsApi.getDashboard(slug);
+          if (ignore) return;
           const dashData = dashRes.data?.data || dashRes.data;
           const currentRound =
             dashData?.roundStatuses?.reduce((max, r) => {
@@ -77,21 +87,29 @@ export default function QuizzesPage({ params }) {
             }, 1) || 1;
           setTeamCurrentRound(currentRound);
         } catch (e) {
+          if (ignore) return;
           console.error("Failed to fetch dashboard", e);
         }
 
         const quizRes = await quizzesApi.getAll(slug, category);
+        if (ignore) return;
         const quizList = quizRes.data?.data ?? quizRes.data ?? [];
-        console.log(quizList)
         setQuizzes(Array.isArray(quizList) ? quizList : []);
       } catch (err) {
+        if (ignore) return;
         console.error("Failed to fetch data:", err);
       } finally {
-        setLoading(false);
+        if (!ignore) setLoading(false);
       }
     };
+
     fetchData();
+
+    return () => {
+      ignore = true;
+    };
   }, [slug, router, category]);
+
 
   const visibleQuizzes = quizzes
     .filter((quiz) => quiz.status !== "draft")

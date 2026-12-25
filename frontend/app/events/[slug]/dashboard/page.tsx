@@ -54,39 +54,60 @@ export default function DashboardPage({ params }) {
         setTeam(JSON.parse(storedTeam));
       } catch (e) { }
     }
+    let ignore = false;
+
+    // Clear the previous event's data
+    setLoading(true);
+    setError(null);
+    setEvent(null);
+    setDashboardData(null);
+    setQuizzes([]);
 
     const fetchData = async () => {
       try {
         // Fetch event
         const eventRes = await eventsApi.getBySlug(slug);
+        if (ignore) return;
         setEvent(eventRes.data?.data || eventRes.data);
+
 
         // Fetch dashboard data
         try {
           const dashRes = await teamsApi.getDashboard(slug);
+          if (ignore) return;
           const dashData = dashRes.data?.data || dashRes.data;
           setDashboardData(dashData);
           localStorage.setItem("dashboardData", JSON.stringify(dashData));
         } catch (e) {
+          if (ignore) return;
           console.log("Dashboard data not available");
         }
 
         // Fetch quizzes
         try {
           const quizRes = await quizzesApi.getAll(slug);
+          if (ignore) return;
           const quizList = quizRes.data?.data ?? quizRes.data ?? [];
           setQuizzes(Array.isArray(quizList) ? quizList : []);
         } catch (e) {
+          if (ignore) return;
+
           console.log("Quizzes not available");
         }
       } catch (err) {
+        if (ignore) return;
         setError("Failed to load dashboard");
       } finally {
-        setLoading(false);
+        if (!ignore) setLoading(false);
+
       }
     };
 
     fetchData();
+
+    return () => {
+      ignore = true;
+    };
   }, [slug, router]);
 
   const handleLogout = () => {
