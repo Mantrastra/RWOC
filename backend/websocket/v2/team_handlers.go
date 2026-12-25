@@ -28,8 +28,18 @@ func handleTeamJoin(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid request"}
 		}
 
-		if req.QuizID == "" || req.TeamID == "" {
-			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId or teamId"}
+		if req.QuizID == "" {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId"}
+		}
+
+		if req.Token == "" {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: team token required"}
+		}
+
+		teamClaims, err := models.ValidateTeamToken(req.Token)
+		if err != nil {
+			slog.Warn("[WS] Rejected team:join with invalid token", "error", err)
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: invalid or expired team token"}
 		}
 
 		ctx := context.Background()
@@ -38,10 +48,9 @@ func handleTeamJoin(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid quizId"}
 		}
 
-		teamOID, err := primitive.ObjectIDFromHex(req.TeamID)
-		if err != nil {
-			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid teamId"}
-		}
+		// Derive team ID exclusively from the verified token
+		teamOID := teamClaims.TeamID
+		teamIDHex := teamOID.Hex()
 
 		// Get quiz
 		quizColl := config.GetCollection(models.GetQuizCollectionName())
@@ -61,6 +70,11 @@ func handleTeamJoin(hub *Hub) EventHandler {
 		}
 		if quiz.EndedAt != nil && now.After(*quiz.EndedAt) {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Quiz has ended"}
+		}
+
+		// Verify team belongs to the quiz's event
+		if !teamClaims.EventID.IsZero() && teamClaims.EventID != quiz.EventID {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: team does not belong to this event"}
 		}
 
 		// Get team
@@ -96,27 +110,27 @@ func handleTeamJoin(hub *Hub) EventHandler {
 		resultColl.UpdateOne(ctx, filter, update, opts)
 
 		// Check for existing session and disconnect old one (single session enforcement)
-		existingSocketID, _ := config.Quiz2Redis.GetTeamSocket(ctx, req.QuizID, req.TeamID)
+		existingSocketID, _ := config.Quiz2Redis.GetTeamSocket(ctx, req.QuizID, teamIDHex)
 		if existingSocketID != "" && existingSocketID != client.ID {
-			slog.Info("[WS] Disconnecting existing session", "teamId", req.TeamID, "oldSocket", existingSocketID)
+			slog.Info("[WS] Disconnecting existing session", "teamId", teamIDHex, "oldSocket", existingSocketID)
 			hub.DisconnectClient(existingSocketID, "Another device connected")
 		}
 
 		// Add to Redis connections
-		config.Quiz2Redis.AddConnectedTeam(ctx, req.QuizID, req.TeamID, client.ID)
+		config.Quiz2Redis.AddConnectedTeam(ctx, req.QuizID, teamIDHex, client.ID)
 
 		// Join room
 		hub.JoinRoom(client.ID, req.QuizID)
 		client.SetContext(&ClientContext{
 			QuizID:   req.QuizID,
-			TeamID:   req.TeamID,
+			TeamID:   teamIDHex,
 			TeamName: team.TeamName,
 			IsAdmin:  false,
 		})
 
 		// Notify admin of new connection
 		hub.PublishEvent(ctx, req.QuizID, "team:joined", "admin", map[string]interface{}{
-			"teamId":      req.TeamID,
+			"teamId":      teamIDHex,
 			"teamName":    team.TeamName,
 			"collegeName": team.CollegeName,
 		})
@@ -153,7 +167,7 @@ func handleTeamJoin(hub *Hub) EventHandler {
 					options[i] = OptionPayload{Text: opt.Text, Image: opt.Image}
 				}
 
-				hasAnswered := config.Quiz2Redis.HasSubmittedAnswer(ctx, req.QuizID, req.TeamID, quiz.CurrentQuestionIndex)
+				hasAnswered := config.Quiz2Redis.HasSubmittedAnswer(ctx, req.QuizID, teamIDHex, quiz.CurrentQuestionIndex)
 
 				quizState["currentQuestion"] = QuestionPayload{
 					Index:          quiz.CurrentQuestionIndex,
@@ -209,8 +223,11 @@ func handleTeamSubmitAnswer(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Quiz is not active"}
 		}
 
-		// Validate question index
-		if req.QuestionIndex != quiz.CurrentQuestionIndex {
+		// Validate question index bounds and active question start time
+		if quiz.CurrentQuestionIndex < 0 || quiz.CurrentQuestionIndex >= len(quiz.Questions) || quiz.QuestionStartedAt == nil {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "No active question"}
+		}
+		if req.QuestionIndex < 0 || req.QuestionIndex >= len(quiz.Questions) || req.QuestionIndex != quiz.CurrentQuestionIndex {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid question"}
 		}
 

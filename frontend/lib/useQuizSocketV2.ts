@@ -210,8 +210,9 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 setConnecting(false);
                 setReconnectAttempts(0);
 
-                // Join the quiz
-                sendMessage('team:join', { quizId, teamId }, (response) => {
+                // Join the quiz with verified team JWT token
+                const token = typeof window !== 'undefined' ? localStorage.getItem('teamToken') || '' : '';
+                sendMessage('team:join', { quizId, teamId, token }, (response) => {
                     if (!response.success) {
                         onError?.(response.error || 'Failed to join quiz');
                         return;

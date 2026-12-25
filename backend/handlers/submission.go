@@ -69,8 +69,20 @@ func (h *SubmissionHandler) CreateSubmission(w http.ResponseWriter, r *http.Requ
 	respondSuccess(w, http.StatusCreated, sub, "Submission created successfully")
 }
 
-// GetSubmissionByID returns a submission by ID
+// GetSubmissionByID returns a submission by ID (scoped to authenticated team and event)
 func (h *SubmissionHandler) GetSubmissionByID(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
+	teamID, ok := middleware.GetTeamIDFromContext(r.Context())
+	if !ok || teamID.IsZero() {
+		respondError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+
 	idStr := chi.URLParam(r, "id")
 	id, err := primitive.ObjectIDFromHex(idStr)
 	if err != nil {
@@ -84,10 +96,15 @@ func (h *SubmissionHandler) GetSubmissionByID(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if sub.EventID != eventID || sub.TeamID != teamID {
+		respondError(w, http.StatusForbidden, "Not authorized to access this submission")
+		return
+	}
+
 	respondSuccess(w, http.StatusOK, sub, "")
 }
 
-// GetTeamSubmission returns a team's submission for an event
+// GetTeamSubmission returns the authenticated team's submission for an event
 func (h *SubmissionHandler) GetTeamSubmission(w http.ResponseWriter, r *http.Request) {
 	// Get eventId from context
 	eventID, ok := middleware.GetEventIDFromContext(r.Context())
@@ -96,13 +113,20 @@ func (h *SubmissionHandler) GetTeamSubmission(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	teamIDStr := r.URL.Query().Get("teamId")
-	teamID, err := primitive.ObjectIDFromHex(teamIDStr)
-	if err != nil {
-		// Fallback to context if teamId not in query
-		teamID, ok = middleware.GetTeamIDFromContext(r.Context())
-		if !ok {
-			respondError(w, http.StatusBadRequest, "Invalid or missing teamId")
+	teamID, ok := middleware.GetTeamIDFromContext(r.Context())
+	if !ok || teamID.IsZero() {
+		respondError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+
+	if teamIDStr := r.URL.Query().Get("teamId"); teamIDStr != "" {
+		requestedID, err := primitive.ObjectIDFromHex(teamIDStr)
+		if err != nil {
+			respondError(w, http.StatusBadRequest, "Invalid teamId")
+			return
+		}
+		if requestedID != teamID {
+			respondError(w, http.StatusForbidden, "Not authorized to view another team's submission")
 			return
 		}
 	}
@@ -116,12 +140,35 @@ func (h *SubmissionHandler) GetTeamSubmission(w http.ResponseWriter, r *http.Req
 	respondSuccess(w, http.StatusOK, sub, "")
 }
 
-// UpdateSubmission updates a submission's content
+// UpdateSubmission updates a submission's content (owner only)
 func (h *SubmissionHandler) UpdateSubmissionHandler(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
+	teamID, ok := middleware.GetTeamIDFromContext(r.Context())
+	if !ok || teamID.IsZero() {
+		respondError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+
 	idStr := chi.URLParam(r, "id")
 	id, err := primitive.ObjectIDFromHex(idStr)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid submission ID")
+		return
+	}
+
+	sub, err := models.GetSubmission(r.Context(), id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, "Submission not found")
+		return
+	}
+
+	if sub.EventID != eventID || sub.TeamID != teamID {
+		respondError(w, http.StatusForbidden, "Not authorized to modify this submission")
 		return
 	}
 
@@ -156,12 +203,35 @@ func (h *SubmissionHandler) UpdateSubmissionHandler(w http.ResponseWriter, r *ht
 	respondSuccess(w, http.StatusOK, nil, "Submission updated")
 }
 
-// SubmitForReview marks a submission as pending review
+// SubmitForReview marks a submission as pending review (owner only)
 func (h *SubmissionHandler) SubmitForReviewHandler(w http.ResponseWriter, r *http.Request) {
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondError(w, http.StatusBadRequest, "Event context not found")
+		return
+	}
+
+	teamID, ok := middleware.GetTeamIDFromContext(r.Context())
+	if !ok || teamID.IsZero() {
+		respondError(w, http.StatusUnauthorized, "Authentication required")
+		return
+	}
+
 	idStr := chi.URLParam(r, "id")
 	id, err := primitive.ObjectIDFromHex(idStr)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "Invalid submission ID")
+		return
+	}
+
+	sub, err := models.GetSubmission(r.Context(), id)
+	if err != nil {
+		respondError(w, http.StatusNotFound, "Submission not found")
+		return
+	}
+
+	if sub.EventID != eventID || sub.TeamID != teamID {
+		respondError(w, http.StatusForbidden, "Not authorized to submit this submission")
 		return
 	}
 

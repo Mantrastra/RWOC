@@ -38,6 +38,16 @@ func handleAdminJoin(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId"}
 		}
 
+		if req.Token == "" {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: admin token required"}
+		}
+
+		adminClaims, err := models.ValidateAdminToken(req.Token)
+		if err != nil {
+			slog.Warn("[WS] Rejected admin:join with invalid token", "error", err)
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Unauthorized: invalid or expired admin token"}
+		}
+
 		ctx := context.Background()
 		quizOID, err := primitive.ObjectIDFromHex(req.QuizID)
 		if err != nil {
@@ -60,7 +70,7 @@ func handleAdminJoin(hub *Hub) EventHandler {
 		})
 
 		count, _ := config.Quiz2Redis.GetConnectedCount(ctx, req.QuizID)
-		slog.Info("[WS] Admin joined quiz", "quizId", req.QuizID)
+		slog.Info("[WS] Admin joined quiz", "quizId", req.QuizID, "adminEmail", adminClaims.Email)
 
 		return &WSResponse{
 			Event:   msg.Event,
