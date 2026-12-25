@@ -214,30 +214,34 @@ func handleTeamSubmitAnswer(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid question"}
 		}
 
-		// Check for duplicate submission (Redis primary, MongoDB fallback)
+		// Validate timing (1 second grace period) before marking the answer submitted
+		question := quiz.Questions[req.QuestionIndex]
+		elapsed := time.Since(*quiz.QuestionStartedAt).Milliseconds()
+		timeLimit := int64(question.TimeLimit) * 1000
+		if elapsed > timeLimit+1000 {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Time expired"}
+		}
+
+		// Check for duplicate submission (Redis atomic SETBIT primary, MongoDB fallback)
 		isNew, redisErr := config.Quiz2Redis.MarkAnswerSubmitted(bgCtx, ctx.QuizID, ctx.TeamID, req.QuestionIndex)
 		if redisErr != nil || !config.IsRedisAvailable() {
 			// Redis failed - fall back to MongoDB check
 			resultColl := config.GetCollection(models.GetResultCollectionName())
-			count, _ := resultColl.CountDocuments(bgCtx, bson.M{
+			count, countErr := resultColl.CountDocuments(bgCtx, bson.M{
 				"quizId":                quizOID,
 				"teamId":                teamOID,
 				"answers.questionIndex": req.QuestionIndex,
 			})
+			if countErr != nil {
+				slog.Error("[WS] Failed to check existing live answer", "teamId", ctx.TeamID, "quizId", ctx.QuizID, "questionIndex", req.QuestionIndex, "error", countErr)
+				return &WSResponse{Event: msg.Event, Success: false, Error: "Failed to submit answer"}
+			}
 			if count > 0 {
 				return &WSResponse{Event: msg.Event, Success: false, Error: "Answer already submitted"}
 			}
 			slog.Warn("[WS] Redis unavailable, using MongoDB fallback for duplicate check")
 		} else if !isNew {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Answer already submitted"}
-		}
-
-		// Validate timing (1 second grace period)
-		question := quiz.Questions[req.QuestionIndex]
-		elapsed := time.Since(*quiz.QuestionStartedAt).Milliseconds()
-		timeLimit := int64(question.TimeLimit) * 1000
-		if elapsed > timeLimit+1000 {
-			return &WSResponse{Event: msg.Event, Success: false, Error: "Time expired"}
 		}
 
 		// Calculate score
@@ -259,8 +263,15 @@ func handleTeamSubmitAnswer(hub *Hub) EventHandler {
 			ResponseTime:   elapsed,
 		}
 
-		// Update result in MongoDB
-		result, _ := models.UpdateLiveScore(bgCtx, quizOID, teamOID, answer)
+		// Update result in MongoDB atomically (guards against duplicate questionIndex)
+		result, err := models.UpdateLiveScore(bgCtx, quizOID, teamOID, answer)
+		if err != nil {
+			if models.IsDuplicateResultError(err) {
+				return &WSResponse{Event: msg.Event, Success: false, Error: "Answer already submitted"}
+			}
+			slog.Error("[WS] Failed to save live quiz answer", "teamId", ctx.TeamID, "quizId", ctx.QuizID, "questionIndex", req.QuestionIndex, "error", err)
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Failed to submit answer"}
+		}
 
 		// Update Redis leaderboard
 		config.Quiz2Redis.UpdateLeaderboard(bgCtx, ctx.QuizID, ctx.TeamID, float64(result.TotalScore))

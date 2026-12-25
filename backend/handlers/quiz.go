@@ -464,7 +464,12 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 
 	// Check if already submitted
 	resultColl := config.GetCollection(models.GetResultCollectionName())
-	count, _ := resultColl.CountDocuments(ctx, bson.M{"quizId": id, "teamId": teamID})
+	count, err := resultColl.CountDocuments(ctx, bson.M{"quizId": id, "teamId": teamID})
+	if err != nil {
+		slog.Error("Failed to check existing quiz submission", "quizId", id.Hex(), "teamId", teamID.Hex(), "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to verify submission status")
+		return
+	}
 	if count > 0 {
 		respondError(w, http.StatusConflict, "You have already attempted this quiz.")
 		return
@@ -524,11 +529,21 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save result with totalScore
-	models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions))
+	if _, err := models.CreateStaticResult(ctx, id, teamID, answerDetails, totalScore, len(quiz.Questions)); err != nil {
+		if models.IsDuplicateResultError(err) {
+			respondError(w, http.StatusConflict, "You have already attempted this quiz.")
+			return
+		}
+		slog.Error("Failed to save quiz result", "quizId", id.Hex(), "teamId", teamID.Hex(), "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to save quiz submission")
+		return
+	}
 
 	// Update team's round score if quiz is linked to a round
 	if quiz.RoundNumber > 0 {
-		models.UpdateTeamRoundScore(ctx, eventID, teamID, quiz.RoundNumber, float64(totalScore))
+		if err := models.UpdateTeamRoundScore(ctx, eventID, teamID, quiz.RoundNumber, float64(totalScore)); err != nil {
+			slog.Error("Failed to update team round score", "quizId", id.Hex(), "teamId", teamID.Hex(), "roundNumber", quiz.RoundNumber, "error", err)
+		}
 	}
 
 	respondSuccess(w, http.StatusOK, map[string]interface{}{

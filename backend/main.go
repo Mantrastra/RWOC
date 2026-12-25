@@ -48,7 +48,9 @@ func main() {
 		models.EnsureIssueIndexes(ctx)
 		models.EnsureTeamIndexes(ctx)
 		models.EnsureQuizIndexes(ctx)
-		models.EnsureResultIndexes(ctx)
+		if err := models.EnsureResultIndexes(ctx); err != nil {
+			slog.Error("Failed to ensure result indexes", "error", err)
+		}
 		models.EnsureTeamRoundStatusIndexes(ctx)
 		models.EnsureTeamPointsIndexes(ctx)
 		slog.Info("Database indexes ensured")
