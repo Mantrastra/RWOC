@@ -293,15 +293,16 @@ const Settings = () => {
                     />
                     <button
                       type="button"
+                      aria-label={showCurrentPassword ? "Hide current password" : "Show current password"}
                       onClick={() =>
                         setShowCurrentPassword(!showCurrentPassword)
                       }
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current rounded"
                     >
                       {showCurrentPassword ? (
-                        <EyeOff className="h-4 w-4" />
+                        <EyeOff aria-hidden="true" className="h-4 w-4" />
                       ) : (
-                        <Eye className="h-4 w-4" />
+                        <Eye aria-hidden="true" className="h-4 w-4" />
                       )}
                     </button>
                   </div>
@@ -331,13 +332,14 @@ const Settings = () => {
                     />
                     <button
                       type="button"
+                      aria-label={showNewPassword ? "Hide new password" : "Show new password"}
                       onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current rounded"
                     >
                       {showNewPassword ? (
-                        <EyeOff className="h-4 w-4" />
+                        <EyeOff aria-hidden="true" className="h-4 w-4" />
                       ) : (
-                        <Eye className="h-4 w-4" />
+                        <Eye aria-hidden="true" className="h-4 w-4" />
                       )}
                     </button>
                   </div>
