@@ -106,12 +106,16 @@ const Layout = ({ children }) => {
       icon: GitBranch,
       requiresEvent: true,
     },
-    {
-      name: "Submissions",
-      path: "/submissions",
-      icon: GitBranch,
-      requiresEvent: true,
-    },
+    ...(isSuperAdmin
+      ? [
+          {
+            name: "Submissions",
+            path: "/submissions",
+            icon: GitBranch,
+            requiresEvent: true,
+          },
+        ]
+      : []),
     {
       name: "Rounds",
       path: "/rounds",

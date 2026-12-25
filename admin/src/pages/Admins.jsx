@@ -69,8 +69,12 @@ const Admins = () => {
 
   // Fetch admins
   useEffect(() => {
-    fetchAdmins();
-  }, []);
+    if (isSuperAdmin) {
+      fetchAdmins();
+    } else {
+      setLoading(false);
+    }
+  }, [isSuperAdmin]);
 
   const fetchAdmins = async () => {
     setLoading(true);
@@ -302,8 +306,7 @@ const Admins = () => {
       label: "",
       render: (_, admin) => {
         const isCurrentUser = admin._id === currentAdmin?._id;
-        const canModify =
-          !isCurrentUser && (isSuperAdmin || admin.role !== "super_admin");
+        const canModify = !isCurrentUser && isSuperAdmin;
 
         return (
           <div className="relative">

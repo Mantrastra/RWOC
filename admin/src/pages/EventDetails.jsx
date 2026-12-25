@@ -24,11 +24,13 @@ import StatusBadge from "../components/common/StatusBadge";
 import Modal from "../components/common/Modal";
 import { useToast } from "../context/ToastContext";
 import { useEvent } from "../context/EventContext";
+import { useAuth } from "../context/AuthContext";
 
 const EventDetails = () => {
   const { slug } = useParams();
   const navigate = useNavigate();
   const { selectEvent } = useEvent();
+  const { isSuperAdmin } = useAuth();
   const { success, error: showError } = useToast();
 
   const [event, setEvent] = useState(null);
@@ -346,7 +348,7 @@ const EventDetails = () => {
                         View Issues
                       </Button>
                     )}
-                    {round.type === "submission" && (
+                    {round.type === "submission" && isSuperAdmin && (
                       <Button
                         variant="outline"
                         size="sm"
