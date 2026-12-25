@@ -260,10 +260,16 @@ func handleTeamSubmitAnswer(hub *Hub) EventHandler {
 		}
 
 		// Update result in MongoDB
-		result, _ := models.UpdateLiveScore(bgCtx, quizOID, teamOID, answer)
+		result, err := models.UpdateLiveScore(bgCtx, quizOID, teamOID, answer)
+		if err != nil || result == nil {
+			slog.Error("[WS] Failed to update live score", "quizId", ctx.QuizID, "teamId", ctx.TeamID, "questionIndex", req.QuestionIndex, "error", err)
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Failed to save answer"}
+		}
 
 		// Update Redis leaderboard
-		config.Quiz2Redis.UpdateLeaderboard(bgCtx, ctx.QuizID, ctx.TeamID, float64(result.TotalScore))
+		if lbErr := config.Quiz2Redis.UpdateLeaderboard(bgCtx, ctx.QuizID, ctx.TeamID, float64(result.TotalScore)); lbErr != nil {
+			slog.Warn("[WS] Failed to update Redis leaderboard", "quizId", ctx.QuizID, "teamId", ctx.TeamID, "error", lbErr)
+		}
 
 		slog.Info("[WS] Team answered", "teamName", ctx.TeamName, "questionIndex", req.QuestionIndex, "isCorrect", isCorrect, "points", pointsEarned)
 
