@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"github.com/vknow360/Rwoc_Backend/services"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 // universityEmailRegex validates MMMUT email format: 202XXXXXXX@mmmut.ac.in
@@ -305,7 +307,11 @@ func (h *TeamHandler) LoginTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	err := coll.FindOne(r.Context(), bson.M{"teamId": body.TeamID, "eventId": eventID}).Decode(&team)
 	if err != nil {
-		respondError(w, http.StatusUnauthorized, "Invalid credentials")
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			respondError(w, http.StatusUnauthorized, "Invalid credentials")
+			return
+		}
+		respondError(w, http.StatusServiceUnavailable, "Login service is temporarily unavailable. Please try again.")
 		return
 	}
 

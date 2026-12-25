@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	wsv2 "github.com/vknow360/Rwoc_Backend/websocket/v2"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 // LoginAdmin handles admin login
@@ -36,7 +38,11 @@ func LoginAdmin(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
 	admin, err := models.FindAdminByEmail(ctx, strings.ToLower(body.Email))
 	if err != nil {
-		respondJSON(w, 401, map[string]interface{}{"success": false, "error": "Invalid credentials"})
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			respondJSON(w, http.StatusUnauthorized, map[string]interface{}{"success": false, "error": "Invalid credentials"})
+			return
+		}
+		respondJSON(w, http.StatusServiceUnavailable, map[string]interface{}{"success": false, "error": "Login service is temporarily unavailable. Please try again."})
 		return
 	}
 
