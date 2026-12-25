@@ -465,7 +465,12 @@ func (h *QuizHandler) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 
 	// Check if already submitted
 	resultColl := config.GetCollection(models.GetResultCollectionName())
-	count, _ := resultColl.CountDocuments(ctx, bson.M{"quizId": id, "teamId": teamID})
+	count, err := resultColl.CountDocuments(ctx, bson.M{"quizId": id, "teamId": teamID})
+	if err != nil {
+		slog.Error("Failed to check earlier quiz attempts", "quizId", id, "teamId", teamID, "error", err)
+		respondError(w, http.StatusInternalServerError, "Failed to check earlier quiz attempts")
+		return
+	}
 	if count > 0 {
 		respondError(w, http.StatusConflict, "You have already attempted this quiz.")
 		return
