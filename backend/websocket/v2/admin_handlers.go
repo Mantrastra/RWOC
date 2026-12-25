@@ -34,11 +34,22 @@ func handleAdminJoin(hub *Hub) EventHandler {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid request"}
 		}
 
-		if req.QuizID == "" {
-			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId"}
+		if req.QuizID == "" || req.Token == "" {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Missing quizId or admin token"}
+		}
+
+		// Verify the JWT before granting admin access to any quiz room.
+		claims, err := models.ValidateAdminToken(req.Token)
+		if err != nil || claims == nil || claims.AdminID.IsZero() {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid admin token"}
 		}
 
 		ctx := context.Background()
+		admin, err := models.FindAdminByID(ctx, claims.AdminID)
+		if err != nil || admin == nil || !admin.IsActive || admin.Role != claims.Role {
+			return &WSResponse{Event: msg.Event, Success: false, Error: "Admin is not authorized"}
+		}
+
 		quizOID, err := primitive.ObjectIDFromHex(req.QuizID)
 		if err != nil {
 			return &WSResponse{Event: msg.Event, Success: false, Error: "Invalid quizId"}
