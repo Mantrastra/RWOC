@@ -71,9 +71,8 @@ func AdminAuth(next http.Handler) http.Handler {
 func RequireSuperAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claims, ok := r.Context().Value("adminClaims").(*models.AdminClaims)
-		if !ok {
-			// Legacy auth doesn't have claims - treat as super_admin for backward compatibility
-			next.ServeHTTP(w, r)
+		if !ok || claims == nil {
+			respondUnauthorized(w, "Admin authentication required")
 			return
 		}
 

@@ -72,7 +72,7 @@ const parseGitHubUrl = (url) => {
         const match = url.match(/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/(\d+)/);
         if (!match) return null;
         return { owner: match[1], repo: match[2], issueNumber: match[3] };
-    } catch (e) {
+    } catch {
         return null;
     }
 };
@@ -83,7 +83,7 @@ const parseGitHubRepoUrl = (url) => {
         const match = url.match(/github\.com\/([^/]+)\/([^/]+)/);
         if (!match) return null;
         return { owner: match[1], repo: match[2].replace(/.git$/, "") };
-    } catch (e) {
+    } catch {
         return null;
     }
 };
@@ -487,7 +487,7 @@ export const useIssuesStore = create((set, get) => ({
                 isFetchingPRs: false,
                 modals: { ...get().modals, fetchPRs: true }
             });
-        } catch (err) {
+        } catch {
             set({ isFetchingPRs: false });
             return { error: "Failed to fetch PRs from GitHub" };
         }

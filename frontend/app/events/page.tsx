@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Card,
@@ -48,25 +48,64 @@ const formatDate = dateString => {
   });
 };
 
+const EventBanner = ({ banner, title }) => {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const src = typeof banner === 'string' ? banner.trim() : '';
+  const showFallback = !src || failedUrl === src;
+
+  if (showFallback) {
+    return (
+      <div
+        role="img"
+        aria-label={title ? `${title} banner unavailable` : 'Event banner unavailable'}
+        className="w-full h-36 flex flex-col items-center justify-center gap-2 px-4 text-center rounded-t-xl bg-gradient-to-br from-cyan-500/15 via-slate-100 to-indigo-500/15 dark:from-cyan-500/20 dark:via-neutral-900 dark:to-indigo-500/20 border-b border-neutral-200 dark:border-neutral-800"
+      >
+        <Calendar className="w-8 h-8 text-cyan-600 dark:text-cyan-400" />
+        <span className="text-sm font-medium text-neutral-700 dark:text-neutral-200 line-clamp-1">
+          {title || 'Event Banner'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={title}
+      className="w-full h-36 object-cover rounded-t-xl"
+      onError={() => setFailedUrl(src)}
+    />
+  );
+};
+
 export default function EventsPage() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
+  const requestIdRef = useRef(0);
   const router = useRouter();
 
-  const fetchEvents = async (requestedFilter = "all") => {
-      try {
-        const response = await eventsApi.getAll();
-        const eventList =
-          response.data?.data ?? response.data?.events ?? response.data ?? [];
-        const rows = Array.isArray(eventList) ? eventList : [];
-        setEvents(requestedFilter === "all" ? rows : rows.filter(e => e.status === requestedFilter));
-      } catch (error) {
-        console.error('Failed to fetch events:', error);
-      } finally {
+  const fetchEvents = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await eventsApi.getAll();
+      if (reqId !== requestIdRef.current) return;
+      const eventList =
+        response.data?.data ?? response.data?.events ?? response.data ?? [];
+      setEvents(Array.isArray(eventList) ? eventList : []);
+    } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      console.error('Failed to fetch events:', err);
+      setError('Failed to load events. Please try again.');
+    } finally {
+      if (reqId === requestIdRef.current) {
         setLoading(false);
       }
-    };
+    }
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('teamToken');
@@ -78,7 +117,7 @@ export default function EventsPage() {
     }
 
     fetchEvents();
-  }, [router]);
+  }, [router, fetchEvents]);
 
   const statusFilters = [
     { value: 'all', label: 'All Events' },
@@ -119,11 +158,13 @@ export default function EventsPage() {
             <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
               Filter:
             </span>
-            <Button variant="outline" onClick={() => fetchEvents(filter)}>Retry</Button>
+            {error && (
+              <Button variant="outline" onClick={fetchEvents}>Retry</Button>
+            )}
             {statusFilters.map(f => (
               <button
                 key={f.value}
-                onClick={() => { setFilter(f.value); fetchEvents(f.value); }}
+                onClick={() => setFilter(f.value)}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${filter === f.value
                   ? 'bg-cyan-600 text-white'
                   : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-800 hover:border-cyan-600 dark:hover:border-cyan-400'
@@ -142,6 +183,13 @@ export default function EventsPage() {
           {loading ? (
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-8 h-8 animate-spin text-cyan-600" />
+            </div>
+          ) : error ? (
+            <div className="text-center py-20 space-y-4">
+              <p className="text-neutral-600 dark:text-neutral-400">{error}</p>
+              <Button onClick={fetchEvents} variant="outline">
+                Retry
+              </Button>
             </div>
           ) : filteredEvents.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -178,7 +226,7 @@ export default function EventsPage() {
                   >
                     <Link href={`/events/${event.slug}`}>
                       <Card className="group h-full hover:border-cyan-600 dark:hover:border-cyan-400 hover:shadow-lg transition-all cursor-pointer">
-                        <img src={event.banner || "/event-banner.jpg"} alt={event.title} className="w-full h-36 object-cover" />
+                        <EventBanner banner={event.banner} title={event.title} />
                         <CardHeader>
                           <div className="flex items-start justify-between mb-2">
                             <span

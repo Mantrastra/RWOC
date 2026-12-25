@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 
 const CreateQuiz = ({ onBack }) => {
-  const [password, setPassword] = useState(localStorage.getItem("adminPassword") || "");
+  const [password] = useState(localStorage.getItem("adminPassword") || "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [questions, setQuestions] = useState([

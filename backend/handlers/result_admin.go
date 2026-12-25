@@ -1,13 +1,13 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/vknow360/Rwoc_Backend/config"
+	"github.com/vknow360/Rwoc_Backend/middleware"
 	"github.com/vknow360/Rwoc_Backend/models"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -21,11 +21,17 @@ func ClearQuizResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := context.Background()
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondJSON(w, 400, map[string]interface{}{"success": false, "error": "Event context not found"})
+		return
+	}
 
-	// Verify quiz exists
+	ctx := r.Context()
+
+	// Verify quiz exists in this event
 	quizColl := config.GetCollection(models.GetQuizCollectionName())
-	count, _ := quizColl.CountDocuments(ctx, bson.M{"_id": quizID})
+	count, _ := quizColl.CountDocuments(ctx, bson.M{"_id": quizID, "eventId": eventID})
 	if count == 0 {
 		respondJSON(w, 404, map[string]interface{}{"success": false, "error": "Quiz not found"})
 		return
@@ -66,7 +72,18 @@ func DeleteTeamResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := context.Background()
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondJSON(w, 400, map[string]interface{}{"success": false, "error": "Event context not found"})
+		return
+	}
+
+	ctx := r.Context()
+	quizColl := config.GetCollection(models.GetQuizCollectionName())
+	if count, _ := quizColl.CountDocuments(ctx, bson.M{"_id": quizID, "eventId": eventID}); count == 0 {
+		respondJSON(w, 404, map[string]interface{}{"success": false, "error": "Quiz not found"})
+		return
+	}
 	resultColl := config.GetCollection(models.GetResultCollectionName())
 
 	result, err := resultColl.DeleteOne(ctx, bson.M{"quizId": quizID, "teamId": teamID})
@@ -117,7 +134,18 @@ func AdjustTeamScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := context.Background()
+	eventID, ok := middleware.GetEventIDFromContext(r.Context())
+	if !ok {
+		respondJSON(w, 400, map[string]interface{}{"success": false, "error": "Event context not found"})
+		return
+	}
+
+	ctx := r.Context()
+	quizColl := config.GetCollection(models.GetQuizCollectionName())
+	if count, _ := quizColl.CountDocuments(ctx, bson.M{"_id": quizID, "eventId": eventID}); count == 0 {
+		respondJSON(w, 404, map[string]interface{}{"success": false, "error": "Quiz not found"})
+		return
+	}
 	resultColl := config.GetCollection(models.GetResultCollectionName())
 
 	// Build update

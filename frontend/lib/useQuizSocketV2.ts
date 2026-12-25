@@ -32,13 +32,34 @@ export interface LeaderboardEntry {
     totalScore: number;
 }
 
-interface WSMessage {
-    event: string;
+interface QuestionEventData {
+    index: number;
+    questionText: string;
+    questionImage?: string;
+    options: Array<{ text: string; image?: string }>;
+    timeLimit: number;
+    totalQuestions?: number;
+}
+
+interface WSData extends Partial<QuestionEventData> {
+    quizState?: QuizState;
+    teamScore?: number;
+    leaderboard?: LeaderboardEntry[];
+    newTotalScore?: number;
+    isCorrect?: boolean;
+    pointsEarned?: number;
     success?: boolean;
-    data?: any;
+}
+
+interface WSMessage {
+    event?: string;
+    success?: boolean;
+    data?: WSData;
     error?: string;
     requestId?: string;
 }
+
+type WSCallback = (response: WSMessage) => void;
 
 interface UseQuizSocketV2Options {
     quizId: string;
@@ -49,7 +70,7 @@ interface UseQuizSocketV2Options {
 export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Options) {
     const wsRef = useRef<WebSocket | null>(null);
     const requestIdRef = useRef(0);
-    const pendingCallbacks = useRef<Map<string, (response: any) => void>>(new Map());
+    const pendingCallbacks = useRef<Map<string, WSCallback>>(new Map());
 
     const [connected, setConnected] = useState(false);
     const [connecting, setConnecting] = useState(true);
@@ -61,7 +82,7 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
     const [showLeaderboard, setShowLeaderboard] = useState(false);
 
     // Send message with optional callback
-    const sendMessage = useCallback((event: string, data?: any, callback?: (response: any) => void) => {
+    const sendMessage = useCallback((event: string, data?: Record<string, unknown>, callback?: WSCallback) => {
         if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
             if (callback) {
                 callback({ success: false, error: 'Not connected' });
@@ -81,7 +102,10 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
             }, 10000);
         }
 
-        const message: any = { event, data: JSON.stringify(data || {}) };
+        const message: { event: string; data: string; requestId?: string } = {
+            event,
+            data: JSON.stringify(data || {}),
+        };
         if (requestId) {
             message.requestId = requestId;
         }
@@ -107,8 +131,8 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                     setQuizState(prev => ({ ...prev!, status: 'live' }));
                     break;
 
-                case 'question:new':
-                    const q = msg.data;
+                case 'question:new': {
+                    const q = msg.data as QuestionEventData;
                     setCurrentQuestion({
                         index: q.index,
                         questionText: q.questionText,
@@ -126,6 +150,7 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                     }));
                     setShowLeaderboard(false);
                     break;
+                }
 
                 case 'question:timeout':
                     setCurrentQuestion(prev => prev ? { ...prev, remainingTime: 0 } : null);
@@ -185,8 +210,9 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
                 setConnecting(false);
                 setReconnectAttempts(0);
 
-                // Join the quiz
-                sendMessage('team:join', { quizId, teamId }, (response) => {
+                // Join the quiz with verified team JWT token
+                const token = typeof window !== 'undefined' ? localStorage.getItem('teamToken') || '' : '';
+                sendMessage('team:join', { quizId, teamId, token }, (response) => {
                     if (!response.success) {
                         onError?.(response.error || 'Failed to join quiz');
                         return;
@@ -241,8 +267,8 @@ export function useQuizSocketV2({ quizId, teamId, onError }: UseQuizSocketV2Opti
     const submitAnswer = useCallback((questionIndex: number, selectedOption: number): Promise<AnswerResult> => {
         return new Promise((resolve, reject) => {
             sendMessage('team:submitAnswer', { questionIndex, selectedOption }, (response) => {
-                if (response.success) {
-                    const result = response.data;
+                if (response.success && response.data) {
+                    const result = response.data as AnswerResult;
                     setTeamScore(result.newTotalScore);
                     setCurrentQuestion(prev => prev ? { ...prev, hasAnswered: true } : null);
                     resolve(result);

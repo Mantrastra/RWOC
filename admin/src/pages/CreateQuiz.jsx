@@ -62,7 +62,7 @@ const CreateQuiz = () => {
     try {
       const url = await uploadImage(file);
       handleQuestionChange(index, "questionImage", url);
-    } catch (error) {
+    } catch {
       alert("Image upload failed");
     }
   };

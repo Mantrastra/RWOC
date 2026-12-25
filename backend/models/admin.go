@@ -90,6 +90,9 @@ func ValidateAdminToken(tokenString string) (*AdminClaims, error) {
 	secret := config.AppConfig.JWTSecret
 
 	token, err := jwt.ParseWithClaims(tokenString, &AdminClaims{}, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, jwt.ErrSignatureInvalid
+		}
 		return []byte(secret), nil
 	})
 
@@ -98,6 +101,12 @@ func ValidateAdminToken(tokenString string) (*AdminClaims, error) {
 	}
 
 	if claims, ok := token.Claims.(*AdminClaims); ok && token.Valid {
+		if claims.AdminID.IsZero() {
+			return nil, jwt.ErrTokenInvalidClaims
+		}
+		if claims.Role != RoleAdmin && claims.Role != RoleSuperAdmin {
+			return nil, jwt.ErrTokenInvalidClaims
+		}
 		return claims, nil
 	}
 

@@ -41,7 +41,7 @@ const Submissions = () => {
       const response = await submissionsApi.getAll(eventSlug);
       const data = response.data?.data || response.data;
       setSubmissions(Array.isArray(data) ? data : []);
-    } catch (err) {
+    } catch {
       showError("Failed to fetch submissions");
       setSubmissions([]);
     } finally {

@@ -4,10 +4,8 @@ import Modal from "../../../../components/common/Modal";
 import { Button } from "../../../../components/ui/button";
 import { LoadingSpinner } from "../../../../components/common/LoadingState";
 import { useIssuesStore } from "../../../../store/useIssuesStore";
-import { useEvent } from "../../../../context/EventContext";
 
 const FetchPRsModal = () => {
-    const { eventSlug } = useEvent();
     const {
         modals,
         closeModal,

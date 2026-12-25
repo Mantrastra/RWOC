@@ -32,10 +32,10 @@ import { useAdminQuizSocketV2 } from "../hooks/useAdminQuizSocketV2";
 /**
  * EmptyState Component for when there are no quizzes
  */
-const EmptyState = ({ icon: Icon, title, description, action }) => (
+const EmptyState = ({ icon: _Icon, title, description, action }) => (
   <div className="flex flex-col items-center justify-center py-16 text-center">
     <div className="w-16 h-16 rounded-full bg-secondary/50 flex items-center justify-center mb-4">
-      <Icon className="h-8 w-8 text-muted-foreground" />
+      <_Icon className="h-8 w-8 text-muted-foreground" />
     </div>
     <h3 className="text-lg font-medium text-foreground mb-2">{title}</h3>
     <p className="text-muted-foreground max-w-md mb-6">{description}</p>
@@ -67,12 +67,10 @@ const Quiz2Admin = () => {
   // WebSocket v2 hook for admin
   const {
     connected: isConnected,
-    connecting,
     quiz: selectedQuiz,
     connectedTeams: participants,
     connectedCount,
     leaderboard,
-    recentAnswers,
     timeRemaining: timer, // Use hook's timer
     // Control functions
     startQuiz,
@@ -1127,7 +1125,10 @@ const Quiz2Admin = () => {
                           variant="ghost"
                           size="sm"
                           onClick={() =>
-                            handleViewTeamAnswers(entry.teamId?._id)
+                            handleViewTeamAnswersREST(
+                              activeQuizId || selectedQuiz?._id,
+                              entry.teamId?._id,
+                            )
                           }
                           title="View team's answers"
                           className="h-6 w-6 sm:h-8 sm:w-8"
