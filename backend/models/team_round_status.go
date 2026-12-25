@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -159,6 +160,10 @@ func SetTeamRoundEliminated(ctx context.Context, eventID, teamID primitive.Objec
 
 // ManuallyPromoteTeam allows admin to manually promote a team
 func ManuallyPromoteTeam(ctx context.Context, eventID, teamID, adminID primitive.ObjectID, roundNumber int, notes string) error {
+	if IsTeamEliminatedFromRound(ctx, eventID, teamID, roundNumber) {
+		return errors.New("cannot promote an eliminated team")
+	}
+
 	coll := config.GetCollection(GetTeamRoundStatusCollectionName())
 	now := time.Now()
 

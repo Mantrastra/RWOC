@@ -323,6 +323,11 @@ func (h *RoundHandler) PromoteTeam(w http.ResponseWriter, r *http.Request) {
 	// Get admin ID
 	adminClaims := r.Context().Value("adminClaims").(*models.AdminClaims)
 
+	if models.IsTeamEliminatedFromRound(r.Context(), eventID, teamID, roundNum) {
+		respondError(w, http.StatusConflict, "Cannot promote an eliminated team")
+		return
+	}
+
 	// Use transaction to ensure both operations succeed or fail together
 	client := config.MongoDB.Client()
 	session, err := client.StartSession()

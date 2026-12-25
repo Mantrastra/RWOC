@@ -130,7 +130,7 @@ const Rounds = () => {
       fetchTeams();
       fetchRounds();
     } catch (err) {
-      error("Failed to promote team");
+      error(err.response?.data?.error || "Failed to promote team");
     }
   };
 
@@ -420,7 +420,7 @@ const Rounds = () => {
                           </td>
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
-                              {team.status !== "qualified" && (
+                              {team.status !== "qualified" && team.status !== "eliminated" && (
                                 <Button
                                   size="sm"
                                   variant="ghost"
