@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { getErrorMessage } from '../lib/api';
 import { eventsApi } from '../lib/events';
 
@@ -19,6 +19,7 @@ export const EventProvider = ({ children }) => {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const fetchRequestRef = useRef(0);
 
   // Get the event slug for API calls
   const eventSlug = selectedEvent?.slug;
@@ -42,11 +43,13 @@ export const EventProvider = ({ children }) => {
 
   // Fetch all events
   const fetchEvents = useCallback(async () => {
+    const requestId = ++fetchRequestRef.current;
     setLoading(true);
     setError(null);
 
     try {
       const response = await eventsApi.getAll();
+      if (requestId !== fetchRequestRef.current) return;
       // Handle different response formats
       let eventList = response.data?.data ?? response.data?.events ?? response.data ?? [];
       if (!eventList || !Array.isArray(eventList)) {
@@ -63,16 +66,22 @@ export const EventProvider = ({ children }) => {
         setSelectedEvent(eventToSelect);
       }
     } catch (err) {
+      if (requestId !== fetchRequestRef.current) return;
       console.error('Failed to fetch events:', err);
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedEvent]);
 
   // Fetch events on mount
   useEffect(() => {
     fetchEvents();
+    return () => {
+      fetchRequestRef.current += 1;
+    };
   }, []);
 
   // Select an event
