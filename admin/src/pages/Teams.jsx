@@ -1,4 +1,4 @@
-import { ChevronRight, Users, Edit2, Trash2, Copy, KeyRound } from "lucide-react";
+import { ChevronRight, Users, Edit2, Trash2, Copy, KeyRound, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { IconBox, OutlineButton } from "../components/ui/aceternity";
@@ -16,6 +16,7 @@ const Teams = () => {
   const { eventSlug, selectedEvent } = useEvent();
   const { success, error: showError } = useToast();
   const [teams, setTeams] = useState([]);
+  const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
 
   // Edit/Delete state
@@ -222,6 +223,22 @@ const Teams = () => {
     }
   };
 
+  const filteredTeams = teams.filter((team) => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return true;
+    const fields = [
+      team.teamName,
+      team.teamId,
+      team._id,
+      team.collegeName,
+      team.teamLeader?.name,
+      team.teamLeader?.email,
+    ];
+    return fields.some((field) =>
+      String(field ?? "").toLowerCase().includes(query)
+    );
+  });
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-20">
@@ -268,6 +285,20 @@ const Teams = () => {
         </div>
       </div>
 
+      {/* Search Bar */}
+      {teams.length > 0 && (
+        <div className="relative max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search by team name, Team ID, college, or email..."
+            className="w-full pl-9 pr-4 py-2 bg-secondary/50 border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.5)]"
+          />
+        </div>
+      )}
+
       {/* Teams Grid - Card Layout like Events */}
       {teams.length === 0 ? (
         <EmptyState
@@ -279,9 +310,13 @@ const Teams = () => {
             onClick: handleOpenCopyModal,
           }}
         />
+      ) : filteredTeams.length === 0 ? (
+        <div className="text-center py-12 bg-card border rounded-xl text-muted-foreground text-sm">
+          No teams match &quot;{searchTerm.trim()}&quot;.
+        </div>
       ) : (
         <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
-          {teams.map((team) => (
+          {filteredTeams.map((team) => (
             <div
               key={team._id}
               className="bg-card border rounded-xl p-4 sm:p-5 transition-all hover:shadow-lg cursor-pointer group"
