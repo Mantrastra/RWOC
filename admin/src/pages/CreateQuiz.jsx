@@ -1,5 +1,5 @@
 import { FileText, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   IconBox,
@@ -18,6 +18,8 @@ const CreateQuiz = () => {
   const { eventSlug } = useEvent();
   const { error: showError, success } = useToast();
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const uploadingRef = useRef(false);
   const [quizData, setQuizData] = useState({
     title: "",
     description: "",
@@ -58,12 +60,21 @@ const CreateQuiz = () => {
   };
 
   const handleQuestionImageUpload = async (index, file) => {
-    if (!file) return;
+    if (!file || uploadingRef.current) return;
+    uploadingRef.current = true;
+    setUploading(true);
     try {
       const url = await uploadImage(file);
       handleQuestionChange(index, "questionImage", url);
-    } catch (error) {
-      alert("Image upload failed");
+    } catch (err) {
+      showError(
+        err.code === "ECONNABORTED"
+          ? "Image upload timed out. Please try again."
+          : err.response?.data?.message || "Image upload failed"
+      );
+    } finally {
+      uploadingRef.current = false;
+      setUploading(false);
     }
   };
 
@@ -200,6 +211,7 @@ const CreateQuiz = () => {
                   <Input
                     type="file"
                     accept="image/*"
+                    disabled={uploading}
                     onChange={(e) =>
                       handleQuestionImageUpload(qIndex, e.target.files[0])
                     }
@@ -279,7 +291,7 @@ const CreateQuiz = () => {
 
         <PrimaryButton
           type="submit"
-          disabled={loading}
+          disabled={loading || uploading}
           className="w-full h-14 text-base"
         >
           {loading ? (

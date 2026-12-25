@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { use, useEffect, useState } from 'react';
+import { use, useEffect, useRef, useState } from 'react';
 import { Button } from '../../../../components/ui/button';
 import {
   Card,
@@ -192,9 +192,13 @@ export default function RegisterPage({ params }) {
     }
   };
 
+  const submittingRef = useRef(false);
+
   const handleSubmit = async e => {
     e.preventDefault();
+    if (submittingRef.current) return;
 
+    submittingRef.current = true;
     setLoading(true);
     setError('');
 
@@ -228,12 +232,17 @@ export default function RegisterPage({ params }) {
         teamName: created?.teamName || formData.teamName,
       });
     } catch (err) {
-      setError(
-        err.response?.data?.error ||
-        err.response?.data?.message ||
-        'Registration failed. Please try again.'
-      );
+      if (err.code === 'ECONNABORTED') {
+        setError('Image upload timed out. Please try again with a smaller image.');
+      } else {
+        setError(
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          'Registration failed. Please try again.'
+        );
+      }
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

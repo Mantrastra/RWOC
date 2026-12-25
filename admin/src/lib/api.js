@@ -9,6 +9,7 @@ export const uploadImage = async (file) => {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      timeout: 65000,
     });
     return res.data.url;
   } catch (error) {
