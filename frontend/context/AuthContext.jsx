@@ -53,9 +53,20 @@ export const AuthProvider = ({ children }) => {
       setTeam(teamData);
       return { success: true, data: teamData };
     } catch (err) {
-      const errorMessage = getErrorMessage(err);
+      const status = err.response?.status;
+      let errorMessage;
+      if (status === 503) {
+        errorMessage = 'Login service is temporarily unavailable. Please try again.';
+      } else if (status === 401) {
+        errorMessage =
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          'Invalid credentials. Please check your Team ID and password.';
+      } else {
+        errorMessage = getErrorMessage(err);
+      }
       setError(errorMessage);
-      return { success: false, error: errorMessage };
+      return { success: false, error: errorMessage, status };
     } finally {
       setLoading(false);
     }
@@ -87,9 +98,20 @@ export const AuthProvider = ({ children }) => {
       const result = response.data.data || response.data;
       return { success: true, data: result };
     } catch (err) {
-      const errorMessage = getErrorMessage(err);
+      const status = err.response?.status;
+      let errorMessage;
+      if (status === 503) {
+        errorMessage = 'Login service is temporarily unavailable. Please try again.';
+      } else if (status === 401) {
+        errorMessage =
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          'Invalid credentials. Please check your Team ID and password.';
+      } else {
+        errorMessage = getErrorMessage(err);
+      }
       setError(errorMessage);
-      return { success: false, error: errorMessage };
+      return { success: false, error: errorMessage, status };
     } finally {
       setLoading(false);
     }

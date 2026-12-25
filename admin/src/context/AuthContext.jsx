@@ -113,10 +113,21 @@ export const AuthProvider = ({ children }) => {
 
       return { success: true };
     } catch (err) {
-      const message = getErrorMessage(err);
+      const status = err.response?.status;
+      let message;
+      if (status === 503) {
+        message = "Login service is temporarily unavailable. Please try again.";
+      } else if (status === 401) {
+        message =
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Invalid credentials. Please check your email and password.";
+      } else {
+        message = getErrorMessage(err);
+      }
       setError(message);
       setLoading(false);
-      return { success: false, error: message };
+      return { success: false, error: message, status };
     }
   };
 
