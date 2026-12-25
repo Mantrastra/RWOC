@@ -51,7 +51,7 @@
       "questionImage": "",
       "options": [
         { "text": "4", "image": "" },
-        { "text": "\"22\"", "image": "" },
+        { "text": "22", "image": "" },
         { "text": "Error", "image": "" },
         { "text": "NaN", "image": "" }
       ],
