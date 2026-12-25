@@ -28,6 +28,11 @@ import EmptyState from "../components/common/EmptyState";
 import DataTable from "../components/common/DataTable";
 import { adminApi } from "../api/admin";
 
+const INITIAL_RESET_PASSWORD_DATA = {
+  new_password: "",
+  confirm_password: "",
+};
+
 const Admins = () => {
   const { admin: currentAdmin, isSuperAdmin } = useAuth();
   const { success, error: showError } = useToast();
@@ -55,10 +60,20 @@ const Admins = () => {
     role: "admin",
   });
 
-  const [resetPasswordData, setResetPasswordData] = useState({
-    new_password: "",
-    confirm_password: "",
-  });
+  const [resetPasswordData, setResetPasswordData] = useState(
+    INITIAL_RESET_PASSWORD_DATA,
+  );
+
+  // Clear password reset state on modal close or target account change
+  useEffect(() => {
+    if (!isResetPasswordModalOpen) {
+      setResetPasswordData(INITIAL_RESET_PASSWORD_DATA);
+    }
+  }, [isResetPasswordModalOpen]);
+
+  useEffect(() => {
+    setResetPasswordData(INITIAL_RESET_PASSWORD_DATA);
+  }, [selectedAdmin?._id]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -139,12 +154,16 @@ const Admins = () => {
   // Open reset password modal
   const handleOpenResetPassword = (admin) => {
     setSelectedAdmin(admin);
-    setResetPasswordData({
-      new_password: "",
-      confirm_password: "",
-    });
+    setResetPasswordData(INITIAL_RESET_PASSWORD_DATA);
     setResetPasswordModalOpen(true);
     setOpenDropdown(null);
+  };
+
+  // Close reset password modal and clear all sensitive state
+  const handleCloseResetPassword = () => {
+    setResetPasswordModalOpen(false);
+    setResetPasswordData(INITIAL_RESET_PASSWORD_DATA);
+    setSelectedAdmin(null);
   };
 
   // Create admin
@@ -209,6 +228,11 @@ const Admins = () => {
   const handleResetPassword = async (e) => {
     e.preventDefault();
 
+    if (!selectedAdmin) {
+      showError("No admin selected");
+      return;
+    }
+
     if (resetPasswordData.new_password !== resetPasswordData.confirm_password) {
       showError("Passwords do not match");
       return;
@@ -226,7 +250,7 @@ const Admins = () => {
         password: resetPasswordData.new_password,
       });
       success("Password reset successfully");
-      setResetPasswordModalOpen(false);
+      handleCloseResetPassword();
     } catch (err) {
       showError(err.response?.data?.error || "Failed to reset password");
     } finally {
@@ -619,10 +643,14 @@ const Admins = () => {
       {/* Reset Password Modal */}
       <Modal
         isOpen={isResetPasswordModalOpen}
-        onClose={() => setResetPasswordModalOpen(false)}
+        onClose={handleCloseResetPassword}
         title="Reset Password"
       >
-        <form onSubmit={handleResetPassword} className="space-y-4">
+        <form
+          key={selectedAdmin?._id || "reset-password-form"}
+          onSubmit={handleResetPassword}
+          className="space-y-4"
+        >
           <div className="p-4 bg-secondary/50 rounded-xl border border-border">
             <p className="text-sm text-muted-foreground">
               Reset password for{" "}
@@ -639,6 +667,7 @@ const Admins = () => {
             <input
               type="password"
               name="new_password"
+              autoComplete="new-password"
               value={resetPasswordData.new_password}
               onChange={handleResetPasswordChange}
               placeholder="Minimum 8 characters"
@@ -655,6 +684,7 @@ const Admins = () => {
             <input
               type="password"
               name="confirm_password"
+              autoComplete="new-password"
               value={resetPasswordData.confirm_password}
               onChange={handleResetPasswordChange}
               placeholder="Confirm new password"
@@ -667,7 +697,7 @@ const Admins = () => {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setResetPasswordModalOpen(false)}
+              onClick={handleCloseResetPassword}
             >
               Cancel
             </Button>
